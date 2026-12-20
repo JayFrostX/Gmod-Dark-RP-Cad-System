@@ -8,7 +8,8 @@ Copy the `lua` folder into `garrysmod/addons/gmod_cad/`. Start a game, enter a v
 ## Features
 - Animated boot/login sequence; `]` toggles CAD.
 - Dispatch calls, unit status, personnel and registry lookup.
-- Live updates pushed to every currently open CAD terminal when calls or unit statuses change.
+- Live updates pushed to every currently open CAD terminal when calls, unit statuses, or active officer registrations change.
+- Officer active-duty sign-in with a custom name/callsign, live active-officer roster, and automatic removal when a player disconnects.
 - Configurable local keybind in Q menu > Utilities > User > Police CAD.
 - Cached physical-plate entity rendering to avoid scanning every entity on every rendered frame.
 - Server-side SQLite plate registry.
