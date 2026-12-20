@@ -17,6 +17,14 @@ local function requiresVehicle() return CAD.Config.RequireVehicle and not game.S
 local function vehicle(p) local v=IsValid(p) and p:GetVehicle() or nil if IsValid(v) then return v end end
 local function allowed(v) return IsValid(v) and (CAD.Config.AllowAnyVehicle or CAD.Config.AllowedVehicleClasses[v:GetClass()]==true) end
 if not sql.TableExists('gcad_plates') then sql.Query('CREATE TABLE gcad_plates (identity TEXT PRIMARY KEY, plate TEXT UNIQUE, owner TEXT, owner_name TEXT, class TEXT, model TEXT, created INTEGER)') end
+-- One-time registry reset for the model-specific plate system update.
+-- The marker prevents existing registrations from being wiped on every restart.
+if not sql.TableExists('gcad_meta') then sql.Query('CREATE TABLE gcad_meta (key TEXT PRIMARY KEY, value TEXT)') end
+if sql.QueryValue("SELECT value FROM gcad_meta WHERE key='plate_registry_reset_v2'") ~= 'done' then
+    sql.Query('DELETE FROM gcad_plates')
+    sql.Query("INSERT OR REPLACE INTO gcad_meta (key,value) VALUES ('plate_registry_reset_v2','done')")
+    print('[GCAD] Cleared old vehicle plate registrations. Spawn vehicles again to register fresh plates.')
+end
 if not sql.TableExists('gcad_calls') then sql.Query('CREATE TABLE gcad_calls (id INTEGER PRIMARY KEY, title TEXT, details TEXT, location TEXT, status TEXT, assigned TEXT, created INTEGER, x REAL, y REAL, z REAL)') end
 -- Upgrade databases created by earlier addon versions without discarding existing calls.
 local callColumns = {}
