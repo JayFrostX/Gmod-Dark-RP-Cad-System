@@ -8,6 +8,7 @@ Copy the `lua` folder into `garrysmod/addons/gmod_cad/`. Start a game, enter a v
 ## Features
 - Animated boot/login sequence; `]` toggles CAD.
 - Dispatch calls, unit status, personnel and registry lookup.
+- `/911` player command creates an emergency CAD call at the caller's server-verified position, with optional details, saved coordinates, a red in-world call marker, dispatch-terminal alert, and a three-second caller confirmation. A 30-second per-player cooldown prevents accidental spam.
 - Live updates pushed to every currently open CAD terminal when calls, unit statuses, or active officer registrations change.
 - Officer active-duty sign-in with a custom name/callsign, live active-officer roster, and automatic removal when a player disconnects.
 - Configurable local keybind in Q menu > Utilities > User > Police CAD.
