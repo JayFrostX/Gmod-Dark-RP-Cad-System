@@ -1,6 +1,6 @@
 GMOD_CAD = GMOD_CAD or {}
 local CAD=GMOD_CAD
-util.AddNetworkString('GCAD_Open') util.AddNetworkString('GCAD_BootDone') util.AddNetworkString('GCAD_Data') util.AddNetworkString('GCAD_Action') util.AddNetworkString('GCAD_Notice') util.AddNetworkString('GCAD_Close') util.AddNetworkString('GCAD_911Notice') util.AddNetworkString('GCAD_911Marker') util.AddNetworkString('GCAD_PersonRecord')
+util.AddNetworkString('GCAD_Open') util.AddNetworkString('GCAD_BootDone') util.AddNetworkString('GCAD_Data') util.AddNetworkString('GCAD_Action') util.AddNetworkString('GCAD_Notice') util.AddNetworkString('GCAD_Close') util.AddNetworkString('GCAD_911Notice') util.AddNetworkString('GCAD_911Marker') util.AddNetworkString('GCAD_PersonRecord') util.AddNetworkString('GCAD_PlateEdit')
 CAD.Calls=CAD.Calls or {} CAD.Units=CAD.Units or {} CAD.ActiveUnits=CAD.ActiveUnits or {} CAD.OpenUsers=CAD.OpenUsers or {} CAD.NextCallID=CAD.NextCallID or 1
 local function q(s) return sql.SQLStr(tostring(s or '')) end
 -- Garry's Mod provides sql.Query, not sql.QueryRow. Normalize single-row reads.
@@ -32,9 +32,41 @@ local columnRows = sql.Query('PRAGMA table_info(gcad_calls)') or {}
 for _, column in ipairs(columnRows) do callColumns[column.name] = true end
 for _, column in ipairs({'x','y','z'}) do if not callColumns[column] then sql.Query('ALTER TABLE gcad_calls ADD COLUMN '..column..' REAL') end end
 if not sql.TableExists('gcad_charges') then sql.Query('CREATE TABLE gcad_charges (id INTEGER PRIMARY KEY AUTOINCREMENT, steamid TEXT, description TEXT, created INTEGER, officer TEXT)') end
+if not sql.TableExists('gcad_plate_offsets') then sql.Query('CREATE TABLE gcad_plate_offsets (scope TEXT NOT NULL, target TEXT NOT NULL, side TEXT NOT NULL, x REAL, y REAL, z REAL, pitch REAL, yaw REAL, roll REAL, scale REAL, PRIMARY KEY(scope,target,side))') end
 CAD.CallMarkers = CAD.CallMarkers or {} CAD.Last911 = CAD.Last911 or {}
 local function plateNew() local chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789' for a=1,200 do local s=CAD.Config.PlatePrefix or 'GC' for i=1,math.max(3,CAD.Config.PlateLength or 6) do local n=math.random(#chars) s=s..chars:sub(n,n) end if not sql.QueryValue('SELECT plate FROM gcad_plates WHERE plate='..q(s)) then return s end end return 'GC'..util.CRC(tostring(SysTime())) end
 local function identity(v,p) local id=v.CADVehicleID or v.VehicleID or v.vehicleID if id then return 'framework:'..tostring(id) end local creation=v:GetCreationID() return 'entity:'..p:SteamID64()..':'..v:EntIndex()..':'..tostring(creation) end
+local function plateOffsetRow(scope,target,side)
+    return queryRow('SELECT * FROM gcad_plate_offsets WHERE scope='..q(scope)..' AND target='..q(target)..' AND side='..q(side))
+end
+local function applyPlateOffset(v,scope,target,side)
+    local row=plateOffsetRow(scope,target,side)
+    if not row then return false end
+    local prefix=scope=='car' and 'GCAD_Plate_'..side..'_' or 'GCAD_Plate_Model_'..side..'_'
+    v:SetNW2Vector(prefix..'Pos',Vector(tonumber(row.x) or 0,tonumber(row.y) or 0,tonumber(row.z) or 0))
+    v:SetNW2Angle(prefix..'Ang',Angle(tonumber(row.pitch) or 0,tonumber(row.yaw) or 0,tonumber(row.roll) or 0))
+    v:SetNW2Float(prefix..'Scale',tonumber(row.scale) or 0.085)
+    if scope=='car' then v:SetNW2Bool('GCAD_Plate_'..side..'_Override',true)
+    else v:SetNW2Bool('GCAD_Plate_Model_'..side..'_Override',true) end
+    return true
+end
+local function loadPlateOffsets(v,key)
+    if not IsValid(v) then return end
+    local model=string.lower(v:GetModel() or '')
+    for _,side in ipairs({'front','rear'}) do
+        v:SetNW2Bool('GCAD_Plate_'..side..'_Override',false)
+        v:SetNW2Bool('GCAD_Plate_Model_'..side..'_Override',false)
+        applyPlateOffset(v,'model',model,side)
+        applyPlateOffset(v,'car',key,side)
+    end
+end
+local function isPlateVehicle(v)
+    if not IsValid(v) then return false end
+    local class=string.lower(v:GetClass() or '')
+    return v:IsVehicle() or string.find(class,'vehicle',1,true)~=nil
+        or string.find(class,'scar',1,true)~=nil or string.find(class,'simfphys',1,true)~=nil
+        or string.find(class,'lvs',1,true)~=nil or string.find(class,'glide',1,true)~=nil
+end
 function CAD.RegisterVehicle(v,p)
     if not IsValid(v) or not IsValid(p) then return end
     local key=identity(v,p)
@@ -46,6 +78,7 @@ function CAD.RegisterVehicle(v,p)
     v:SetNW2String('GCAD_PlateIdentity',key)
     v:SetNW2String('GCAD_Plate',plate)
     v:SetNW2String('GCAD_PlateOwner',ownerName)
+    loadPlateOffsets(v,key)
 end
 local function lookup(plate) return queryRow('SELECT * FROM gcad_plates WHERE plate='..q(string.upper(string.gsub(clean(plate,24),'%s+','')))) end
 local function notify(p,s) net.Start('GCAD_Notice') net.WriteString(s) net.Send(p) end
@@ -151,6 +184,38 @@ hook.Add('PlayerSay','GCAD_911Command',function(p,message)
     for officer in pairs(CAD.OpenUsers) do if IsValid(officer) and officer ~= p then notify(officer,'NEW 911 CALL #'..id..' - '..caller) end end
     broadcastData()
     return ''
+end)
+
+
+-- Tool Gun plate editor: all settings live in this server's SQLite database.
+net.Receive('GCAD_PlateEdit',function(_,p)
+    local ent=net.ReadEntity()
+    local side=net.ReadString()
+    local scope=net.ReadString()
+    local pos=net.ReadVector()
+    local ang=net.ReadAngle()
+    local scale=math.Clamp(net.ReadFloat(),0.025,0.2)
+    if not IsValid(p) or (not game.SinglePlayer() and not p:IsAdmin()) then return end
+    if not isPlateVehicle(ent) or (side~='front' and side~='rear') then return end
+    local model=string.lower(ent:GetModel() or '')
+    if model=='' then return end
+    local target
+    if scope=='model' then target=model
+    elseif scope=='car' then
+        target=ent:GetNW2String('GCAD_PlateIdentity','')
+        if target=='' then
+            CAD.RegisterVehicle(ent,p)
+            target=ent:GetNW2String('GCAD_PlateIdentity','')
+        end
+    else return end
+    if target=='' then return end
+    local statement='INSERT OR REPLACE INTO gcad_plate_offsets (scope,target,side,x,y,z,pitch,yaw,roll,scale) VALUES ('..
+        q(scope)..','..q(target)..','..q(side)..','..
+        tonumber(pos.x)..','..tonumber(pos.y)..','..tonumber(pos.z)..','..
+        tonumber(ang.p)..','..tonumber(ang.y)..','..tonumber(ang.r)..','..scale..')'
+    sql.Query(statement)
+    loadPlateOffsets(ent,ent:GetNW2String('GCAD_PlateIdentity',''))
+    notify(p,string.upper(side)..' plate saved for '..(scope=='model' and 'all vehicles of this model on this server.' or 'this vehicle on this server.'))
 end)
 
 -- Physical plate rendering is clientside; the server only assigns replicated plate IDs.
