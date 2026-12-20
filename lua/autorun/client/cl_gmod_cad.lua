@@ -233,10 +233,8 @@ end)
 hook.Add('PostDrawTranslucentRenderables','GCAD_911Markers',function()
     local ply=LocalPlayer()
     if not IsValid(ply) then return end
-    local eye=EyePos()
     cam.IgnoreZ(true)
     for id,marker in pairs(GCAD911Markers) do
-        if true then
             local pos=marker.pos
             local top=pos+Vector(0,0,220)
             render.SetColorMaterial()
@@ -248,7 +246,6 @@ hook.Add('PostDrawTranslucentRenderables','GCAD_911Markers',function()
                 draw.SimpleText('911 CALL #'..tostring(id),'DermaLarge',0,0,Color(255,35,35),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
                 draw.SimpleText('EXACT CALL LOCATION','DermaDefaultBold',0,38,Color(255,130,130),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
             cam.End3D2D()
-        end
     end
     cam.IgnoreZ(false)
 end)
