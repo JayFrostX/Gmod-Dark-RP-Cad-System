@@ -116,7 +116,42 @@ hook.Add('PlayerSay','GCAD_911Command',function(p,message)
     return ''
 end)
 
-hook.Add('PostDrawTranslucentRenderables','GCAD_Plates',function() if not CAD.Config.ShowPhysicalPlates then return end local eye=EyePos() local maxDist=(CAD.Config.PlateRenderDistance or 900)^2 for i=#plateEntities,1,-1 do local v=plateEntities[i] if not IsValid(v) then table.remove(plateEntities,i) else local plate=v:GetNW2String('GCAD_Plate','') if plate~='' then local o=CAD.Config.PlateOffsets[v:GetClass()] or CAD.Config.DefaultPlateOffset local pos=v:LocalToWorld(o.pos) if eye:DistToSqr(pos)<maxDist then local ang=v:LocalToWorldAngles(o.ang) ang:RotateAroundAxis(ang:Up(),90) cam.Start3D2D(pos,ang,o.scale or .08) draw.RoundedBox(4,-90,-27,180,54,Color(20,25,30)) draw.RoundedBox(3,-86,-23,172,46,CAD.Config.PlateBackgroundColor) draw.SimpleText(plate,'DermaLarge',0,-2,CAD.Config.PlateTextColor,TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER) cam.End3D2D() end end end end end)
+local plateEntities={}
+local function refreshPlateEntities()
+    plateEntities={}
+    for _,ent in ipairs(ents.GetAll()) do
+        if IsValid(ent) and (ent:IsVehicle() or string.find(ent:GetClass(),'vehicle',1,true)) then plateEntities[#plateEntities+1]=ent end
+    end
+end
+timer.Create('GCAD_PlateEntityCache',3,0,refreshPlateEntities)
+hook.Add('InitPostEntity','GCAD_InitialPlateCache',refreshPlateEntities)
+hook.Add('PostDrawTranslucentRenderables','GCAD_Plates',function()
+    if not CAD.Config.ShowPhysicalPlates then return end
+    local eye=EyePos()
+    local maxDist=(CAD.Config.PlateRenderDistance or 900)^2
+    for i=#plateEntities,1,-1 do
+        local v=plateEntities[i]
+        if not IsValid(v) then table.remove(plateEntities,i)
+        else
+            local plate=v:GetNW2String('GCAD_Plate','')
+            local o=CAD.Config.PlateOffsets[v:GetClass()] or CAD.Config.DefaultPlateOffset
+            if plate~='' and o and o.pos and o.ang then
+                local pos=v:LocalToWorld(o.pos)
+                if eye:DistToSqr(pos)<maxDist then
+                    local ang=v:LocalToWorldAngles(o.ang)
+                    ang:RotateAroundAxis(ang:Up(),90)
+                    cam.Start3D2D(pos,ang,o.scale or 0.08)
+                        draw.RoundedBox(3,-92,-29,184,58,Color(15,18,22,255))
+                        draw.RoundedBox(2,-87,-24,174,48,CAD.Config.PlateBackgroundColor or Color(225,230,225))
+                        surface.SetDrawColor(35,45,50,255) surface.DrawOutlinedRect(-87,-24,174,48,2)
+                        draw.SimpleText(plate,'DermaLarge',0,-1,CAD.Config.PlateTextColor or Color(15,20,25),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
+                        draw.SimpleText('GCAD','DermaDefault',0,17,Color(70,85,90),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
+                    cam.End3D2D()
+                end
+            end
+        end
+    end
+end)
 
 hook.Add('PlayerInitialSpawn','GCAD_Send911Markers',function(p)
     timer.Simple(3,function()
