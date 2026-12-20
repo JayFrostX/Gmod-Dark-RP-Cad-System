@@ -100,9 +100,13 @@ hook.Add('PlayerSpawnedVehicle','GCAD_RegisterSpawnedVehicle',registerSpawnedVeh
 hook.Add('PlayerSpawnedSENT','GCAD_RegisterSpawnedSENT',function(p,ent)
     if not IsValid(ent) then return end
     local class=string.lower(ent:GetClass() or '')
-    if ent:IsVehicle() or string.find(class,'vehicle',1,true) or string.find(class,'scar',1,true) then
-        registerSpawnedVehicle(p,ent)
-    end
+    local scriptedVehicle=ent.IsVehicle==true or ent.Vehicle==true or ent.IsScar==true
+        or string.find(class,'vehicle',1,true)~=nil
+        or string.find(class,'scar',1,true)~=nil
+        or string.find(class,'simfphys',1,true)~=nil
+        or string.find(class,'lvs',1,true)~=nil
+        or string.find(class,'glide',1,true)~=nil
+    if scriptedVehicle then registerSpawnedVehicle(p,ent) end
 end)
 
 -- /911 creates a dispatch call at the caller's exact server-side world position.
@@ -155,8 +159,12 @@ local function expireOldCalls()
 end
 timer.Create('GCAD_CallExpiration',30,0,expireOldCalls)
 
-hook.Add('Initialize','GCAD_LoadCalls',function() local rows=sql.Query('SELECT * FROM gcad_calls ORDER BY id') if istable(rows) then for _,r in ipairs(rows) do local id=tonumber(r.id) or 0 CAD.Calls[#CAD.Calls+1]={id=id,title=r.title,details=r.details,location=r.location,status=r.status,assigned=r.assigned,x=tonumber(r.x),y=tonumber(r.y),z=tonumber(r.z),created=tonumber(r.created)} if tonumber(r.x) and tonumber(r.y) and tonumber(r.z) then CAD.CallMarkers[id]={pos=Vector(tonumber(r.x),tonumber(r.y),tonumber(r.z)),created=CurTime()} end CAD.NextCallID=math.max(CAD.NextCallID,id+1) end end end)
-    expireOldCalls()
+hook.Add('Initialize','GCAD_ClearCallsOnMapStart',function()
+    CAD.Calls={}
+    CAD.CallMarkers={}
+    CAD.NextCallID=1
+    sql.Query('DELETE FROM gcad_calls')
+end)
 
 
 concommand.Add('cad_addcall',function(p) if IsValid(p) and not p:IsAdmin() then return end local c={id=CAD.NextCallID,title='TEST CALL',details='Single-player test',location='Test location',status='OPEN',assigned='UNASSIGNED',created=os.time()} CAD.NextCallID=CAD.NextCallID+1 CAD.Calls[#CAD.Calls+1]=c sql.Query('INSERT INTO gcad_calls (id,title,details,location,status,assigned,created) VALUES ('..c.id..',\'TEST CALL\',\'Single-player test\',\'Test location\',\'OPEN\',\'UNASSIGNED\','..os.time()..')') end)
