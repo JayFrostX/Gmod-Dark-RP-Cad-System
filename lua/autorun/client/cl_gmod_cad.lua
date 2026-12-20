@@ -342,6 +342,15 @@ local function GCAD_FindPlateAttachment(ent,side)
 end
 
 local function GCAD_GetPlatePlacement(ent,side)
+    local carOverride=ent:GetNW2Bool('GCAD_Plate_'..side..'_Override',false)
+    local modelOverride=ent:GetNW2Bool('GCAD_Plate_Model_'..side..'_Override',false)
+    local prefix=carOverride and ('GCAD_Plate_'..side..'_') or (modelOverride and ('GCAD_Plate_Model_'..side..'_') or nil)
+    if prefix then
+        local localPos=ent:GetNW2Vector(prefix..'Pos',vector_origin)
+        local localAng=ent:GetNW2Angle(prefix..'Ang',angle_zero)
+        local scale=ent:GetNW2Float(prefix..'Scale',0.085)
+        return ent:LocalToWorld(localPos),ent:LocalToWorldAngles(localAng),scale
+    end
     local model=string.lower(ent:GetModel() or '')
     local override=CAD.Config.PlateModelOffsets and CAD.Config.PlateModelOffsets[model]
     if istable(override) and istable(override[side]) and override[side].pos and override[side].ang then
