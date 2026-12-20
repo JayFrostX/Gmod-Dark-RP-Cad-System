@@ -235,27 +235,24 @@ hook.Add('PostDrawTranslucentRenderables','GCAD_911Markers',function()
     if not IsValid(ply) then return end
     local eye=EyePos()
     local now=CurTime()
-    render.OverrideDepthEnable(true,false)
+    cam.IgnoreZ(true)
     for id,marker in pairs(GCAD911Markers) do
-        if now-marker.created>=15 then
-            GCAD911Markers[id]=nil
-        else
+        if now-marker.created>=15 then GCAD911Markers[id]=nil
+        elseif eye:DistToSqr(marker.pos)<5000*5000 then
             local pos=marker.pos
-            if eye:DistToSqr(pos)<5000*5000 then
-                local top=pos+Vector(0,0,220)
-                render.SetColorMaterial()
-                render.DrawBeam(pos+Vector(0,0,8),top,6,0,1,Color(255,20,30,245))
-                render.DrawSprite(pos+Vector(0,0,12),42,42,Color(255,15,25,245))
-                local ang=Angle(0,ply:EyeAngles().y-90,90)
-                cam.Start3D2D(top,ang,0.28)
-                    draw.SimpleText('911 CALL #'..tostring(id),'DermaLarge',2,2,Color(0,0,0,245),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
-                    draw.SimpleText('911 CALL #'..tostring(id),'DermaLarge',0,0,Color(255,35,35),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
-                    draw.SimpleText('EXACT CALL LOCATION','DermaDefaultBold',0,34,Color(255,110,110),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
-                cam.End3D2D()
-            end
+            local top=pos+Vector(0,0,220)
+            render.SetColorMaterial()
+            render.DrawBeam(pos+Vector(0,0,8),top,7,0,1,Color(255,15,25,255))
+            render.DrawSprite(pos+Vector(0,0,12),48,48,Color(255,10,20,255))
+            local ang=Angle(0,ply:EyeAngles().y-90,90)
+            cam.Start3D2D(top,ang,0.34)
+                draw.SimpleText('911 CALL #'..tostring(id),'DermaLarge',2,2,Color(0,0,0,255),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
+                draw.SimpleText('911 CALL #'..tostring(id),'DermaLarge',0,0,Color(255,35,35),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
+                draw.SimpleText('EXACT CALL LOCATION','DermaDefaultBold',0,38,Color(255,130,130),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
+            cam.End3D2D()
         end
     end
-    render.OverrideDepthEnable(false,false)
+    cam.IgnoreZ(false)
 end)
 
 hook.Add('Think','GCAD_CloseOnExit',function()
