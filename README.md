@@ -1,6 +1,6 @@
 # GMod DarkRP CAD
 
-Standalone in-vehicle police CAD addon. Supports single-player listen-server testing.
+Standalone police CAD addon. Single-player testing is unrestricted: any player can open the CAD on foot or in a vehicle, use dispatch controls, sign in as an active unit, and place `/911` calls. Multiplayer vehicle and job restrictions can be enabled later in the shared config.
 
 ## Install
 Copy the `lua` folder into `garrysmod/addons/gmod_cad/`. Start a game, enter a vehicle and press `]`.
@@ -15,7 +15,8 @@ Copy the `lua` folder into `garrysmod/addons/gmod_cad/`. Start a game, enter a v
 - Cached physical-plate entity rendering to avoid scanning every entity on every rendered frame.
 - Server-side SQLite plate registry.
 - Generic vehicle entity support with per-class plate positioning.
-- Optional DarkRP job gating; disabled by default for easy single-player testing.
+- Job restrictions are disabled by default. Dispatcher controls are available to everyone while `RequirePoliceJob` is false.
+- Single-player bypasses the vehicle-only access rule so the entire CAD can be tested on foot or in any vehicle; multiplayer can retain vehicle-only access.
 
 ## Compatibility
 Uses standard GMod vehicle entities and does not require a specific base. It can work with DarkRP vehicles, vanilla jeep/airboat, LVS, simfphys, Glide, SCars and custom scripted vehicles when they expose normal vehicle occupancy. Unusual custom seat/ownership behavior may need an adapter. Configure offsets in `lua/autorun/sh_gmod_cad.lua`.
