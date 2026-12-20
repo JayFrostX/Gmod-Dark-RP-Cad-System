@@ -69,24 +69,6 @@ hook.Add('PlayerSay','GCAD_911Command',function(p,message)
     return ''
 end)
 
-hook.Add('PostDrawTranslucentRenderables','GCAD_911Markers',function()
-    local eye = EyePos()
-    for id, marker in pairs(CAD.CallMarkers) do
-        if marker and marker.pos and marker.created and CurTime()-marker.created < 600 then
-            if eye:DistToSqr(marker.pos) < 1200*1200 then
-                local pos = marker.pos + Vector(0,0,48)
-                local ang = Angle(0,LocalPlayer():EyeAngles().y-90,90)
-                cam.Start3D2D(pos,ang,0.18)
-                    draw.SimpleText('911 CALL #'..id,'DermaLarge',2,2,Color(0,0,0,220),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
-                    draw.SimpleText('911 CALL #'..id,'DermaLarge',0,0,Color(255,35,35),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
-                    draw.SimpleText('CALL LOCATION','DermaDefaultBold',0,27,Color(255,95,95),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
-                cam.End3D2D()
-            end
-        end
-    end
-end)
-local plateEntities={}
-timer.Create('GCAD_PlateCache',2,0,function() plateEntities={} if not CAD.Config.ShowPhysicalPlates then return end for _,v in ipairs(ents.GetAll()) do if IsValid(v) and v:GetNW2String('GCAD_Plate','')~='' then plateEntities[#plateEntities+1]=v end end end)
 hook.Add('PostDrawTranslucentRenderables','GCAD_Plates',function() if not CAD.Config.ShowPhysicalPlates then return end local eye=EyePos() local maxDist=(CAD.Config.PlateRenderDistance or 900)^2 for i=#plateEntities,1,-1 do local v=plateEntities[i] if not IsValid(v) then table.remove(plateEntities,i) else local plate=v:GetNW2String('GCAD_Plate','') if plate~='' then local o=CAD.Config.PlateOffsets[v:GetClass()] or CAD.Config.DefaultPlateOffset local pos=v:LocalToWorld(o.pos) if eye:DistToSqr(pos)<maxDist then local ang=v:LocalToWorldAngles(o.ang) ang:RotateAroundAxis(ang:Up(),90) cam.Start3D2D(pos,ang,o.scale or .08) draw.RoundedBox(4,-90,-27,180,54,Color(20,25,30)) draw.RoundedBox(3,-86,-23,172,46,CAD.Config.PlateBackgroundColor) draw.SimpleText(plate,'DermaLarge',0,-2,CAD.Config.PlateTextColor,TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER) cam.End3D2D() end end end end end)
 hook.Add('Initialize','GCAD_LoadCalls',function() local rows=sql.Query('SELECT * FROM gcad_calls ORDER BY id') if istable(rows) then for _,r in ipairs(rows) do local id=tonumber(r.id) or 0 CAD.Calls[#CAD.Calls+1]={id=id,title=r.title,details=r.details,location=r.location,status=r.status,assigned=r.assigned,x=tonumber(r.x),y=tonumber(r.y),z=tonumber(r.z)} if tonumber(r.x) and tonumber(r.y) and tonumber(r.z) then CAD.CallMarkers[id]={pos=Vector(tonumber(r.x),tonumber(r.y),tonumber(r.z)),created=CurTime()} end CAD.NextCallID=math.max(CAD.NextCallID,id+1) end end end)
 concommand.Add('cad_addcall',function(p) if IsValid(p) and not p:IsAdmin() then return end local c={id=CAD.NextCallID,title='TEST CALL',details='Single-player test',location='Test location',status='OPEN',assigned='UNASSIGNED'} CAD.NextCallID=CAD.NextCallID+1 CAD.Calls[#CAD.Calls+1]=c sql.Query('INSERT INTO gcad_calls (id,title,details,location,status,assigned,created) VALUES ('..c.id..',\'TEST CALL\',\'Single-player test\',\'Test location\',\'OPEN\',\'UNASSIGNED\','..os.time()..')') end)
