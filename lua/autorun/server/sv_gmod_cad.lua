@@ -3,6 +3,12 @@ local CAD=GMOD_CAD
 util.AddNetworkString('GCAD_Open') util.AddNetworkString('GCAD_BootDone') util.AddNetworkString('GCAD_Data') util.AddNetworkString('GCAD_Action') util.AddNetworkString('GCAD_Notice')
 CAD.Calls=CAD.Calls or {} CAD.Units=CAD.Units or {} CAD.NextCallID=CAD.NextCallID or 1
 local function q(s) return sql.SQLStr(tostring(s or '')) end
+-- Garry's Mod provides sql.Query, not sql.QueryRow. Normalize single-row reads.
+local function queryRow(statement)
+    local rows = sql.Query(statement)
+    if istable(rows) then return rows[1] end
+    return nil
+end
 local function clean(s,n) return string.sub(string.Trim(string.gsub(tostring(s or ''),'[%c]',' ')),1,n or 160) end
 local function name(p) return IsValid(p) and (p.getDarkRPVar and p:getDarkRPVar('rpname') or p:Nick()) or 'Unknown' end
 local function police(p) if not CAD.Config.RequirePoliceJob or not p.getDarkRPVar then return true end return CAD.Config.PoliceJobs[tostring(p:getDarkRPVar('job') or '')]==true end
@@ -13,8 +19,8 @@ if not sql.TableExists('gcad_plates') then sql.Query('CREATE TABLE gcad_plates (
 if not sql.TableExists('gcad_calls') then sql.Query('CREATE TABLE gcad_calls (id INTEGER PRIMARY KEY, title TEXT, details TEXT, location TEXT, status TEXT, assigned TEXT, created INTEGER)') end
 local function plateNew() local chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789' for a=1,200 do local s=CAD.Config.PlatePrefix or 'GC' for i=1,math.max(3,CAD.Config.PlateLength or 6) do local n=math.random(#chars) s=s..chars:sub(n,n) end if not sql.QueryValue('SELECT plate FROM gcad_plates WHERE plate='..q(s)) then return s end end return 'GC'..util.CRC(tostring(SysTime())) end
 local function identity(v,p) local id=v.CADVehicleID or v.VehicleID or v.vehicleID if id then return 'framework:'..tostring(id) end return 'fallback:'..p:SteamID64()..':'..v:GetClass()..':'..v:GetModel() end
-function CAD.RegisterVehicle(v,p) if not IsValid(v) or not IsValid(p) then return end local key=identity(v,p) local row=sql.QueryRow('SELECT plate,owner_name FROM gcad_plates WHERE identity='..q(key)) if not row then sql.Query('INSERT OR IGNORE INTO gcad_plates VALUES ('..q(key)..','..q(plateNew())..','..q(p:SteamID64())..','..q(name(p))..','..q(v:GetClass())..','..q(v:GetModel())..','..os.time()..')') row=sql.QueryRow('SELECT plate,owner_name FROM gcad_plates WHERE identity='..q(key)) end if row then v:SetNW2String('GCAD_Plate',row.plate) v:SetNW2String('GCAD_PlateOwner',row.owner_name or name(p)) end end
-local function lookup(plate) return sql.QueryRow('SELECT * FROM gcad_plates WHERE plate='..q(string.upper(string.gsub(clean(plate,24),'%s+','')))) end
+function CAD.RegisterVehicle(v,p) if not IsValid(v) or not IsValid(p) then return end local key=identity(v,p) local row=queryRow('SELECT plate,owner_name FROM gcad_plates WHERE identity='..q(key)) if not row then sql.Query('INSERT OR IGNORE INTO gcad_plates VALUES ('..q(key)..','..q(plateNew())..','..q(p:SteamID64())..','..q(name(p))..','..q(v:GetClass())..','..q(v:GetModel())..','..os.time()..')') row=queryRow('SELECT plate,owner_name FROM gcad_plates WHERE identity='..q(key)) end if row then v:SetNW2String('GCAD_Plate',row.plate) v:SetNW2String('GCAD_PlateOwner',row.owner_name or name(p)) end end
+local function lookup(plate) return queryRow('SELECT * FROM gcad_plates WHERE plate='..q(string.upper(string.gsub(clean(plate,24),'%s+','')))) end
 local function notify(p,s) net.Start('GCAD_Notice') net.WriteString(s) net.Send(p) end
 local function sendData(p) local people={} for _,x in ipairs(player.GetAll()) do people[#people+1]={name=name(x),steamid=x:SteamID64(),wanted=x.getDarkRPVar and x:getDarkRPVar('wanted') or false} end net.Start('GCAD_Data') net.WriteTable({calls=CAD.Calls,people=people,unitStatus=CAD.Units[p:SteamID64()] or 'AVAILABLE',identity=name(p),isDispatcher=dispatch(p)}) net.Send(p) end
 local function open(p) if not police(p) then return end local v=vehicle(p) if CAD.Config.RequireVehicle and not allowed(v) then notify(p,'Enter an approved vehicle to access CAD.') return end if IsValid(v) then CAD.RegisterVehicle(v,p) end net.Start('GCAD_Open') net.WriteString(name(p)) net.Send(p) end
