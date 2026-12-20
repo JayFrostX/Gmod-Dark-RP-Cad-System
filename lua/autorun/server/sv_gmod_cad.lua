@@ -187,35 +187,52 @@ hook.Add('PlayerSay','GCAD_911Command',function(p,message)
 end)
 
 
--- Tool Gun plate editor: all settings live in this server's SQLite database.
-net.Receive('GCAD_PlateEdit',function(_,p)
-    local ent=net.ReadEntity()
-    local side=net.ReadString()
-    local scope=net.ReadString()
-    local pos=net.ReadVector()
-    local ang=net.ReadAngle()
-    local scale=math.Clamp(net.ReadFloat(),0.025,0.2)
-    if not IsValid(p) or (not game.SinglePlayer() and not p:IsAdmin()) then return end
-    if not isPlateVehicle(ent) or (side~='front' and side~='rear') then return end
+-- Server-authoritative Tool Gun plate editor. The stool calls this directly on the
+-- server so the saved transform is exactly the transform used by the renderer.
+function CAD.SavePlateOffset(p,ent,side,scope,pos,ang,scale)
+    if not IsValid(p) or (not game.SinglePlayer() and not p:IsAdmin()) then return false end
+    if not isPlateVehicle(ent) or (side~='front' and side~='rear') then return false end
+    if not isvector(pos) or not isangle(ang) then return false end
     local model=string.lower(ent:GetModel() or '')
-    if model=='' then return end
+    if model=='' then return false end
     local target
-    if scope=='model' then target=model
+    if scope=='model' then
+        target=model
     elseif scope=='car' then
         target=ent:GetNW2String('GCAD_PlateIdentity','')
         if target=='' then
             CAD.RegisterVehicle(ent,p)
             target=ent:GetNW2String('GCAD_PlateIdentity','')
         end
-    else return end
-    if target=='' then return end
+    else
+        return false
+    end
+    if target=='' then return false end
+    scale=math.Clamp(tonumber(scale) or 0.085,0.025,0.2)
     local statement='INSERT OR REPLACE INTO gcad_plate_offsets (scope,target,side,x,y,z,pitch,yaw,roll,scale) VALUES ('..
         q(scope)..','..q(target)..','..q(side)..','..
         tonumber(pos.x)..','..tonumber(pos.y)..','..tonumber(pos.z)..','..
         tonumber(ang.p)..','..tonumber(ang.y)..','..tonumber(ang.r)..','..scale..')'
-    sql.Query(statement)
+    local result=sql.Query(statement)
+    if result==false then
+        notify(p,'Could not save plate placement: '..tostring(sql.LastError() or 'SQLite error'))
+        return false
+    end
+    -- Apply both persisted scopes immediately; per-car remains higher priority.
     loadPlateOffsets(ent,ent:GetNW2String('GCAD_PlateIdentity',''))
-    notify(p,string.upper(side)..' plate saved for '..(scope=='model' and 'all vehicles of this model on this server.' or 'this vehicle on this server.'))
+    notify(p,string.upper(side)..' plate position updated and saved for '..(scope=='model' and 'every vehicle of this model on this server.' or 'this vehicle on this server.'))
+    return true
+end
+
+-- Retain the network entry point for compatibility with older copies of the stool.
+net.Receive('GCAD_PlateEdit',function(_,p)
+    local ent=net.ReadEntity()
+    local side=net.ReadString()
+    local scope=net.ReadString()
+    local pos=net.ReadVector()
+    local ang=net.ReadAngle()
+    local scale=net.ReadFloat()
+    CAD.SavePlateOffset(p,ent,side,scope,pos,ang,scale)
 end)
 
 -- Physical plate rendering is clientside; the server only assigns replicated plate IDs.
