@@ -20,4 +20,4 @@ C.PlateTextColor = Color(15,20,25)
 C.PlateBackgroundColor = Color(225,230,225)
 C.PlateOffsets = C.PlateOffsets or {}
 C.DefaultPlateOffset = { pos=Vector(0,-42,25), ang=Angle(0,0,90), scale=0.08 }
-if SERVER then AddCSLuaFile() AddCSLuaFile('autorun/client/cl_gmod_cad.lua') end
+if SERVER then AddCSLuaFile() AddCSLuaFile('autorun/client/cl_gmod_cad.lua') AddCSLuaFile('weapons/gmod_tool/stools/gcad_plate.lua') end
