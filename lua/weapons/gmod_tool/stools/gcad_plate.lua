@@ -1,5 +1,5 @@
 TOOL.Category = "Construction"
-TOOL.Name = "#tool.gcad_plate.name"
+TOOL.Name = "GCAD License Plate Editor"
 TOOL.Command = nil
 TOOL.ConfigName = ""
 
@@ -11,62 +11,79 @@ TOOL.ClientConVar = {
 
 if CLIENT then
     language.Add("tool.gcad_plate.name", "GCAD License Plate Editor")
-    language.Add("tool.gcad_plate.desc", "Place and save physical GCAD license plates on vehicles.")
-    language.Add("tool.gcad_plate.0", "Select front/rear and save scope, then click the vehicle's plate surface.")
+    language.Add("tool.gcad_plate.desc", "Move and save GCAD physical license plates.")
+    language.Add("tool.gcad_plate.0", "Left-click a vehicle surface to place the selected plate. Right-click selects the other side.")
+end
+
+local function isPlateVehicle(ent)
+    if not IsValid(ent) then return false end
+    local class=string.lower(ent:GetClass() or "")
+    return ent:IsVehicle()
+        or string.find(class,"vehicle",1,true)~=nil
+        or string.find(class,"scar",1,true)~=nil
+        or string.find(class,"simfphys",1,true)~=nil
+        or string.find(class,"lvs",1,true)~=nil
+        or string.find(class,"glide",1,true)~=nil
 end
 
 function TOOL:LeftClick(trace)
-    if not IsValid(trace.Entity) then return false end
-    local ent = trace.Entity
-    local class = string.lower(ent:GetClass() or "")
-    local isVehicle = ent:IsVehicle()
-        or string.find(class, "vehicle", 1, true)
-        or string.find(class, "scar", 1, true)
-        or string.find(class, "simfphys", 1, true)
-        or string.find(class, "lvs", 1, true)
-        or string.find(class, "glide", 1, true)
-    if not isVehicle then return false end
+    if not isPlateVehicle(trace.Entity) then return false end
+    if CLIENT then return true end
 
+    local owner=self:GetOwner()
+    if not IsValid(owner) then return false end
+    if not game.SinglePlayer() and not owner:IsAdmin() then return false end
+    if not GMOD_CAD or not isfunction(GMOD_CAD.SavePlateOffset) then
+        owner:ChatPrint("[GCAD] Plate editor service is not loaded. Check the server console.")
+        return false
+    end
+
+    local ent=trace.Entity
+    local side=self:GetClientInfo("side")
+    local scope=self:GetClientInfo("scope")
+    local scale=math.Clamp(tonumber(self:GetClientInfo("scale")) or 0.085,0.025,0.2)
+    local normal=trace.HitNormal:GetNormalized()
+    if normal:LengthSqr()<0.5 then return false end
+
+    -- Save a vehicle-local transform. The client renderer converts this same
+    -- transform back to world space, so the plate moves to the clicked surface.
+    local hitPos=trace.HitPos + normal*0.8
+    local worldAng=normal:Angle()
+    worldAng:RotateAroundAxis(worldAng:Forward(),90)
+    local localPos=ent:WorldToLocal(hitPos)
+    local localAng=ent:WorldToLocalAngles(worldAng)
+
+    return GMOD_CAD.SavePlateOffset(owner,ent,side,scope,localPos,localAng,scale)==true
+end
+
+function TOOL:RightClick(trace)
     if CLIENT then
-        local side = self:GetClientInfo("side")
-        local scope = self:GetClientInfo("scope")
-        local scale = math.Clamp(tonumber(self:GetClientInfo("scale")) or 0.085, 0.025, 0.2)
-        local normal = trace.HitNormal:GetNormalized()
-        local worldAng = normal:Angle()
-        worldAng:RotateAroundAxis(worldAng:Forward(), 90)
-        local localPos = ent:WorldToLocal(trace.HitPos + normal * 0.7)
-        local localAng = ent:WorldToLocalAngles(worldAng)
-        net.Start("GCAD_PlateEdit")
-            net.WriteEntity(ent)
-            net.WriteString(side)
-            net.WriteString(scope)
-            net.WriteVector(localPos)
-            net.WriteAngle(localAng)
-            net.WriteFloat(scale)
-        net.SendToServer()
+        local side=self:GetClientInfo("side")
+        RunConsoleCommand("gcad_plate_side",side=="front" and "rear" or "front")
+        return true
     end
     return true
 end
 
-function TOOL:RightClick(trace)
-    if CLIENT then return true end
-    return true
-end
-
 function TOOL:Reload(trace)
-    if CLIENT then return true end
+    if CLIENT then
+        local scope=self:GetClientInfo("scope")
+        RunConsoleCommand("gcad_plate_scope",scope=="car" and "model" or "car")
+        return true
+    end
     return true
 end
 
 function TOOL.BuildCPanel(panel)
-    panel:Help("Aim at the exact body surface where the plate should sit, then left-click.")
-    panel:Help("Car settings override model defaults. Model settings apply to every vehicle with the same model on this server.")
-    local side = panel:ComboBox("Plate side", "gcad_plate_side")
-    side:AddChoice("Front plate", "front")
-    side:AddChoice("Rear plate", "rear")
-    local scope = panel:ComboBox("Save scope", "gcad_plate_scope")
-    scope:AddChoice("This car only", "car")
-    scope:AddChoice("All cars of this model", "model")
-    panel:NumSlider("Plate size", "gcad_plate_scale", 0.025, 0.2, 3)
-    panel:Help("Tip: set the scope to Model first to establish a default, then use Car to adjust individual vehicles.")
+    panel:Help("Left-click directly on the vehicle body where the selected plate should be mounted.")
+    panel:Help("The plate is moved to the clicked position immediately and saved in this server's SQLite database.")
+    local side=panel:ComboBox("Plate side","gcad_plate_side")
+    side:AddChoice("Front plate","front")
+    side:AddChoice("Rear plate","rear")
+    local scope=panel:ComboBox("Save scope","gcad_plate_scope")
+    scope:AddChoice("This car only","car")
+    scope:AddChoice("All cars of this model","model")
+    panel:NumSlider("Plate size","gcad_plate_scale",0.025,0.2,3)
+    panel:Help("Left-click: place plate | Right-click: switch front/rear | Reload: switch car/model save scope.")
+    panel:Help("Individual car placement overrides the model-wide placement.")
 end
