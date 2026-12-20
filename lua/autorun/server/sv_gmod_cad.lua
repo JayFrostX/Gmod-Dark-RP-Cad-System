@@ -26,7 +26,7 @@ for _, column in ipairs({'x','y','z'}) do if not callColumns[column] then sql.Qu
 if not sql.TableExists('gcad_charges') then sql.Query('CREATE TABLE gcad_charges (id INTEGER PRIMARY KEY AUTOINCREMENT, steamid TEXT, description TEXT, created INTEGER, officer TEXT)') end
 CAD.CallMarkers = CAD.CallMarkers or {} CAD.Last911 = CAD.Last911 or {}
 local function plateNew() local chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789' for a=1,200 do local s=CAD.Config.PlatePrefix or 'GC' for i=1,math.max(3,CAD.Config.PlateLength or 6) do local n=math.random(#chars) s=s..chars:sub(n,n) end if not sql.QueryValue('SELECT plate FROM gcad_plates WHERE plate='..q(s)) then return s end end return 'GC'..util.CRC(tostring(SysTime())) end
-local function identity(v,p) local id=v.CADVehicleID or v.VehicleID or v.vehicleID if id then return 'framework:'..tostring(id) end return 'fallback:'..p:SteamID64()..':'..v:GetClass()..':'..v:GetModel() end
+local function identity(v,p) local id=v.CADVehicleID or v.VehicleID or v.vehicleID if id then return 'framework:'..tostring(id) end local creation=IsValid(v.GetCreationID) and v:GetCreationID() or 0 return 'entity:'..p:SteamID64()..':'..v:EntIndex()..':'..tostring(creation) end
 function CAD.RegisterVehicle(v,p) if not IsValid(v) or not IsValid(p) then return end local key=identity(v,p) local row=queryRow('SELECT plate,owner_name FROM gcad_plates WHERE identity='..q(key)) if not row then sql.Query('INSERT OR IGNORE INTO gcad_plates VALUES ('..q(key)..','..q(plateNew())..','..q(p:SteamID64())..','..q(name(p))..','..q(v:GetClass())..','..q(v:GetModel())..','..os.time()..')') row=queryRow('SELECT plate,owner_name FROM gcad_plates WHERE identity='..q(key)) end if row then v:SetNW2String('GCAD_Plate',row.plate) v:SetNW2String('GCAD_PlateOwner',row.owner_name or name(p)) end end
 local function lookup(plate) return queryRow('SELECT * FROM gcad_plates WHERE plate='..q(string.upper(string.gsub(clean(plate,24),'%s+','')))) end
 local function notify(p,s) net.Start('GCAD_Notice') net.WriteString(s) net.Send(p) end
@@ -87,7 +87,23 @@ elseif a=='lookup_person' then local term=clean(net.ReadString(),80) sendPersonR
 net.Receive('GCAD_BootDone',function(_,p) if not IsValid(p) or not police(p) then return end if requiresVehicle() and not allowed(vehicle(p)) then notify(p,'Vehicle access lost.') return end CAD.OpenUsers[p]=true sendData(p) end)
 net.Receive('GCAD_Close',function(_,p) CAD.OpenUsers[p]=nil end)
 hook.Add('PlayerDisconnected','GCAD_RemoveOpenUser',function(p) CAD.OpenUsers[p]=nil CAD.ActiveUnits[p:SteamID64()]=nil CAD.Units[p:SteamID64()]=nil broadcastData() end)
-hook.Add('PlayerEnteredVehicle','GCAD_Register',function(p,v) timer.Simple(0,function() if IsValid(p) and IsValid(v) and p:GetVehicle()==v then CAD.RegisterVehicle(v,p) end end) end)
+local function registerSpawnedVehicle(p,v)
+    if not IsValid(p) or not IsValid(v) then return end
+    timer.Simple(0,function()
+        if IsValid(p) and IsValid(v) then CAD.RegisterVehicle(v,p) end
+    end)
+end
+hook.Add('PlayerEnteredVehicle','GCAD_Register',function(p,v) registerSpawnedVehicle(p,v) end)
+-- Sandbox's Q menu uses PlayerSpawnedVehicle for vehicle scripts and PlayerSpawnedSENT
+-- for scripted entities; SCars commonly arrives through the latter.
+hook.Add('PlayerSpawnedVehicle','GCAD_RegisterSpawnedVehicle',registerSpawnedVehicle)
+hook.Add('PlayerSpawnedSENT','GCAD_RegisterSpawnedSENT',function(p,ent)
+    if not IsValid(ent) then return end
+    local class=string.lower(ent:GetClass() or '')
+    if ent:IsVehicle() or string.find(class,'vehicle',1,true) or string.find(class,'scar',1,true) then
+        registerSpawnedVehicle(p,ent)
+    end
+end)
 
 -- /911 creates a dispatch call at the caller's exact server-side world position.
 hook.Add('PlayerSay','GCAD_911Command',function(p,message)
@@ -108,7 +124,6 @@ hook.Add('PlayerSay','GCAD_911Command',function(p,message)
     CAD.Calls[#CAD.Calls+1] = call
     CAD.CallMarkers[id] = {pos=pos,created=now}
     send911Marker(nil,id,pos,true)
-    timer.Simple(15,function() send911Marker(nil,id,pos,false) CAD.CallMarkers[id]=nil end)
     sql.Query('INSERT INTO gcad_calls (id,title,details,location,status,assigned,created,x,y,z) VALUES ('..id..','..q(call.title)..','..q(call.details)..','..q(coords)..',\'OPEN\',\'UNASSIGNED\','..os.time()..','..pos.x..','..pos.y..','..pos.z..')')
     net.Start('GCAD_911Notice') net.WriteUInt(id,16) net.Send(p)
     for officer in pairs(CAD.OpenUsers) do if IsValid(officer) and officer ~= p then notify(officer,'NEW 911 CALL #'..id..' - '..caller) end end
@@ -116,48 +131,13 @@ hook.Add('PlayerSay','GCAD_911Command',function(p,message)
     return ''
 end)
 
-local plateEntities={}
-local function refreshPlateEntities()
-    plateEntities={}
-    for _,ent in ipairs(ents.GetAll()) do
-        if IsValid(ent) and (ent:IsVehicle() or string.find(ent:GetClass(),'vehicle',1,true)) then plateEntities[#plateEntities+1]=ent end
-    end
-end
-timer.Create('GCAD_PlateEntityCache',3,0,refreshPlateEntities)
-hook.Add('InitPostEntity','GCAD_InitialPlateCache',refreshPlateEntities)
-hook.Add('PostDrawTranslucentRenderables','GCAD_Plates',function()
-    if not CAD.Config.ShowPhysicalPlates then return end
-    local eye=EyePos()
-    local maxDist=(CAD.Config.PlateRenderDistance or 900)^2
-    for i=#plateEntities,1,-1 do
-        local v=plateEntities[i]
-        if not IsValid(v) then table.remove(plateEntities,i)
-        else
-            local plate=v:GetNW2String('GCAD_Plate','')
-            local o=CAD.Config.PlateOffsets[v:GetClass()] or CAD.Config.DefaultPlateOffset
-            if plate~='' and o and o.pos and o.ang then
-                local pos=v:LocalToWorld(o.pos)
-                if eye:DistToSqr(pos)<maxDist then
-                    local ang=v:LocalToWorldAngles(o.ang)
-                    ang:RotateAroundAxis(ang:Up(),90)
-                    cam.Start3D2D(pos,ang,o.scale or 0.08)
-                        draw.RoundedBox(3,-92,-29,184,58,Color(15,18,22,255))
-                        draw.RoundedBox(2,-87,-24,174,48,CAD.Config.PlateBackgroundColor or Color(225,230,225))
-                        surface.SetDrawColor(35,45,50,255) surface.DrawOutlinedRect(-87,-24,174,48,2)
-                        draw.SimpleText(plate,'DermaLarge',0,-1,CAD.Config.PlateTextColor or Color(15,20,25),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
-                        draw.SimpleText('GCAD','DermaDefault',0,17,Color(70,85,90),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
-                    cam.End3D2D()
-                end
-            end
-        end
-    end
-end)
+-- Physical plate rendering is clientside; the server only assigns replicated plate IDs.
 
 hook.Add('PlayerInitialSpawn','GCAD_Send911Markers',function(p)
     timer.Simple(3,function()
         if not IsValid(p) then return end
         for _,call in ipairs(CAD.Calls) do
-            if call.status~='CLOSED' and call.x and call.y and call.z and call.created and (os.time()-tonumber(call.created))<15 then
+            if call.status~='CLOSED' and call.x and call.y and call.z and call.created and (os.time()-tonumber(call.created))<600 then
                 send911Marker(p,call.id,Vector(call.x,call.y,call.z),true)
             end
         end
