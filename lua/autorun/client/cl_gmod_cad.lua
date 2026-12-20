@@ -9,7 +9,123 @@ local d=vgui.Create('DPanel',sheet) d.Paint=function(s,pw,ph) draw.RoundedBox(4,
 local u=vgui.Create('DPanel',sheet) u.Paint=function(s,pw,ph) draw.RoundedBox(4,0,0,pw,ph,Color(16,29,44)) end lbl(u,'UNIT STATUS',20,20,300,32,'DermaLarge') for i,s in ipairs({'AVAILABLE','ENROUTE','ONSCENE','BUSY','OFF_DUTY'}) do btn(u,s,20+(i-1)*145,112,135,36,function() action('unit_status',s) end) end local officerName=vgui.Create('DTextEntry',u) officerName:SetPos(20,65) officerName:SetSize(260,32) officerName:SetPlaceholderText('Enter your officer name / callsign') officerName:SetText(currentData.activeName or currentData.identity or '') btn(u,'SIGN IN ACTIVE',295,65,155,32,function() action('officer_active',officerName:GetValue()) end) btn(u,'GO OFF DUTY',460,65,140,32,function() action('officer_off','') end) unitLabel=lbl(u,'Current: '..tostring(currentData.unitStatus or 'AVAILABLE'),20,160,600,28,'DermaLarge') lbl(u,'ACTIVE OFFICERS',20,205,300,28,'DermaLarge') activeList=vgui.Create('DListView',u) activeList:SetPos(20,240) activeList:SetSize(math.min(w-100,760),math.max(120,h-355)) activeList:SetDataHeight(26) activeList:AddColumn('OFFICER / CALLSIGN') activeList:AddColumn('UNIT STATUS') activeList:AddColumn('STEAMID64') sheet:AddSheet('UNIT STATUS',u,'icon16/user.png')
 local l=vgui.Create('DPanel',sheet) l.Paint=function(s,pw,ph) draw.RoundedBox(4,0,0,pw,ph,Color(16,29,44)) end lbl(l,'REGISTRY LOOKUP',20,20,400,32,'DermaLarge') local p=vgui.Create('DTextEntry',l) p:SetPos(20,70) p:SetSize(280,32) p:SetPlaceholderText('License plate') btn(l,'SEARCH PLATE',310,70,140,32,function() action('lookup_plate',p:GetValue()) end) local person=vgui.Create('DTextEntry',l) person:SetPos(20,120) person:SetSize(280,32) person:SetPlaceholderText('Name / SteamID64') btn(l,'SEARCH PERSON',310,120,140,32,function() action('lookup_person',person:GetValue()) end) local charge=vgui.Create('DTextEntry',l) charge:SetPos(20,170) charge:SetSize(280,32) charge:SetPlaceholderText('Charge / offense description') btn(l,'ADD CHARGE',310,170,140,32,function() action('add_charge',person:GetValue(),charge:GetValue()) end) sheet:AddSheet('LOOKUP',l,'icon16/magnifier.png')
 local pe=vgui.Create('DPanel',sheet) pe.Paint=function(s,pw,ph) draw.RoundedBox(4,0,0,pw,ph,Color(16,29,44)) end local pl=vgui.Create('DListView',pe) peopleList=pl pl:SetPos(12,12) pl:SetSize(w-90,h-125) pl:SetDataHeight(28) pl:AddColumn('NAME') pl:AddColumn('STEAMID64') pl:AddColumn('WANTED') pl:AddColumn('UNIT STATUS') sheet:AddSheet('PERSONNEL',pe,'icon16/group.png') unitLabel=unitLabel or nil frame.isTerminal=true refreshLists() end
-local function boot(identity) if IsValid(frame) then frame:Remove() end frame=vgui.Create('DFrame') frame:SetSize(760,440) frame:Center() frame:SetTitle('') frame:MakePopup() frame:ShowCloseButton(false) frame.Paint=function(s,w,h) draw.RoundedBox(8,0,0,w,h,Color(3,10,18)) draw.RoundedBox(8,4,4,w-8,h-8,Color(7,20,34)) surface.SetDrawColor(30,130,180,120) surface.DrawOutlinedRect(4,4,w-8,h-8,2) end local w,h=frame:GetSize() lbl(frame,'GOVERNMENT  //  PUBLIC SAFETY NETWORK',28,24,w-56,26,'DermaDefaultBold') lbl(frame,'MOBILE DATA TERMINAL',28,90,w-56,60,'DermaLarge') lbl(frame,'SECURE CAD SYSTEM  •  INITIALIZING',30,160,w-60,24) local status=lbl(frame,'POWER SELF-TEST...',30,300,w-60,24,'DermaDefaultBold') local bar=vgui.Create('DProgress',frame) bar:SetPos(30,335,w-60,12) bar:SetFraction(0) local started=SysTime() frame.Think=function() if not IsValid(frame) then return end local f=math.Clamp((SysTime()-started)/(CAD.Config.BootDuration or 4.5),0,1) bar:SetFraction(f) local steps={'POWER SELF-TEST','LOADING DISPATCH MODULES','VERIFYING VEHICLE LINK','AUTHENTICATING SESSION','SYSTEM READY'} status:SetText(steps[math.min(5,math.floor(f*5)+1)]..'...') if f>=1 and not frame.login then frame.login=true btn(frame,'LOGIN AS '..string.upper(identity),w/2-115,370,230,36,function() net.Start('GCAD_BootDone') net.SendToServer() end) end end end
+local function boot(identity)
+    if IsValid(frame) then frame:Remove() end
+    frame=vgui.Create('DFrame')
+    frame:SetSize(math.min(ScrW()-80,900),560)
+    frame:Center()
+    frame:SetTitle('')
+    frame:MakePopup()
+    frame:ShowCloseButton(false)
+    local started=SysTime()
+    local duration=math.max(5,CAD.Config.BootDuration or 7.5)
+    local status
+    local progress
+    local logLines={
+        '[ OK ]  POWER RAILS ................. STABLE',
+        '[ OK ]  LOCAL DATABASE .............. CONNECTED',
+        '[ OK ]  DISPATCH CORE ............... LOADED',
+        '[ OK ]  PERSONNEL REGISTRY .......... READY',
+        '[ OK ]  VEHICLE REGISTRY ............ READY',
+        '[ OK ]  RADIO INTERFACE ............ STANDBY',
+        '[ OK ]  SECURE SESSION .............. VERIFIED'
+    }
+    frame.Paint=function(self,w,h)
+        local elapsed=SysTime()-started
+        draw.RoundedBox(8,0,0,w,h,Color(2,8,15))
+        draw.RoundedBox(8,4,4,w-8,h-8,Color(7,18,30))
+        surface.SetDrawColor(35,145,190,210) surface.DrawOutlinedRect(3,3,w-6,h-6,2)
+        surface.SetDrawColor(22,75,105,160) surface.DrawOutlinedRect(12,12,w-24,h-24,1)
+        -- Subtle moving scan lines and terminal glow.
+        for y=18, h-18, 5 do
+            surface.SetDrawColor(80,155,185, y%10==0 and 7 or 3)
+            surface.DrawRect(14,y,w-28,1)
+        end
+        local scanY=18+((elapsed*95)%(h-36))
+        surface.SetDrawColor(55,190,230,18) surface.DrawRect(14,scanY,w-28,3)
+        -- CAD insignia.
+        draw.RoundedBox(8,28,28,74,74,Color(12,48,68))
+        surface.SetDrawColor(65,190,225,230) surface.DrawOutlinedRect(28,28,74,74,2)
+        draw.SimpleText('CAD','DermaLarge',65,52,Color(150,225,245),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
+        draw.SimpleText('PUBLIC SAFETY NETWORK','DermaDefaultBold',120,34,Color(95,190,220),TEXT_ALIGN_LEFT,TEXT_ALIGN_TOP)
+        draw.SimpleText('MOBILE DATA TERMINAL  /  SYSTEM STARTUP','DermaLarge',120,54,Color(225,240,248),TEXT_ALIGN_LEFT,TEXT_ALIGN_TOP)
+        draw.SimpleText('BUILD '..tostring(CAD.Version or '1.0.0')..'    |    SECURE LOCAL SESSION    |    TERMINAL ID: GCAD-01','DermaDefault',120,88,Color(115,155,175),TEXT_ALIGN_LEFT,TEXT_ALIGN_TOP)
+        surface.SetDrawColor(35,105,135,150) surface.DrawLine(28,120,w-28,120)
+        draw.SimpleText('INITIALIZATION SEQUENCE','DermaDefaultBold',32,140,Color(120,205,230),TEXT_ALIGN_LEFT,TEXT_ALIGN_TOP)
+        draw.SimpleText('OPERATOR: '..string.upper(tostring(identity or 'UNKNOWN')),'DermaDefaultBold',w-32,140,Color(190,215,228),TEXT_ALIGN_RIGHT,TEXT_ALIGN_TOP)
+        draw.SimpleText('SYSTEM DIAGNOSTICS','DermaDefaultBold',32,188,Color(120,205,230),TEXT_ALIGN_LEFT,TEXT_ALIGN_TOP)
+        draw.SimpleText('NETWORK: LOCAL  |  DATABASE: SQLITE  |  ENCRYPTION: SESSION-BOUND','DermaDefault',32,h-104,Color(105,145,165),TEXT_ALIGN_LEFT,TEXT_ALIGN_TOP)
+        draw.SimpleText('DO NOT POWER OFF DURING INITIALIZATION','DermaDefaultBold',w-32,h-104,Color(180,105,95),TEXT_ALIGN_RIGHT,TEXT_ALIGN_TOP)
+        draw.SimpleText('GCAD // DISPATCH TECHNOLOGY DIVISION','DermaDefault',32,h-34,Color(75,120,145),TEXT_ALIGN_LEFT,TEXT_ALIGN_TOP)
+        draw.SimpleText('STATUS: '..(elapsed>=duration and 'READY FOR OPERATOR LOGIN' or 'BOOTING'), 'DermaDefaultBold',w-32,h-34,elapsed>=duration and Color(100,225,155) or Color(235,190,95),TEXT_ALIGN_RIGHT,TEXT_ALIGN_TOP)
+    end
+    local log=vgui.Create('DPanel',frame)
+    log:SetPos(32,218)
+    log:SetSize(500,190)
+    log.Paint=function(self,w,h)
+        draw.RoundedBox(4,0,0,w,h,Color(3,12,20,230))
+        surface.SetDrawColor(35,95,120,180) surface.DrawOutlinedRect(0,0,w,h,1)
+    end
+    local logLabels={}
+    for i,line in ipairs(logLines) do
+        local row=lbl(log,line,12,10+(i-1)*24,475,20,'DermaDefault')
+        row:SetTextColor(Color(105,205,155))
+        logLabels[i]=row
+        row:SetAlpha(0)
+    end
+    local side=vgui.Create('DPanel',frame)
+    side:SetPos(550,218)
+    side:SetSize(318,190)
+    side.Paint=function(self,w,h)
+        draw.RoundedBox(4,0,0,w,h,Color(5,15,25,230))
+        surface.SetDrawColor(35,95,120,180) surface.DrawOutlinedRect(0,0,w,h,1)
+        draw.SimpleText('HARDWARE / SERVICE CHECK','DermaDefaultBold',12,12,Color(120,205,230))
+        local checks={{'POWER','ONLINE'},{'DATABASE','READY'},{'DISPATCH','LOADED'},{'PERSONNEL','SYNCED'},{'VEHICLE LINK','STANDBY'}}
+        for i,v in ipairs(checks) do
+            local done=(SysTime()-started)/duration>=(i/6)
+            draw.SimpleText(v[1], 'DermaDefault',12,40+(i-1)*27,Color(155,180,195))
+            draw.SimpleText(done and v[2] or 'CHECKING', 'DermaDefaultBold',w-12,40+(i-1)*27,done and Color(95,220,150) or Color(220,175,90),TEXT_ALIGN_RIGHT)
+        end
+    end
+    status=lbl(frame,'POWER-ON SELF TEST',32,426,500,24,'DermaDefaultBold')
+    status:SetTextColor(Color(145,215,235))
+    progress=vgui.Create('DProgress',frame)
+    progress:SetPos(32,458)
+    progress:SetSize(836,14)
+    progress:SetFraction(0)
+    local percent=lbl(frame,'0%',32,480,100,20,'DermaDefaultBold')
+    percent:SetTextColor(Color(145,215,235))
+    local loginButton
+    frame.Think=function(self)
+        if not IsValid(self) then return end
+        local fraction=math.Clamp((SysTime()-started)/duration,0,1)
+        progress:SetFraction(fraction)
+        percent:SetText(math.floor(fraction*100)..'%')
+        local stages={
+            {0.12,'POWER-ON SELF TEST'},
+            {0.28,'MOUNTING LOCAL CAD DATABASE'},
+            {0.44,'LOADING DISPATCH AND CALL MANAGEMENT'},
+            {0.60,'VERIFYING PERSONNEL REGISTRY'},
+            {0.76,'INITIALIZING VEHICLE / PLATE SERVICES'},
+            {0.90,'VERIFYING OPERATOR SESSION'},
+            {1,'SYSTEM READY - AWAITING LOGIN'}
+        }
+        local stage=stages[1]
+        for _,entry in ipairs(stages) do if fraction>=entry[1] then stage=entry end end
+        status:SetText(stage[2])
+        for i,row in ipairs(logLabels) do
+            row:SetAlpha(math.Clamp((fraction-(i-1)*0.12)*900,0,255))
+        end
+        if fraction>=1 and not IsValid(loginButton) then
+            loginButton=btn(self,'AUTHENTICATE  /  LOGIN AS '..string.upper(tostring(identity or 'OPERATOR')),w/2-190,510,380,34,function()
+                if IsValid(self) then self.login=true end
+                net.Start('GCAD_BootDone')
+                net.SendToServer()
+            end)
+        end
+    end
+end
+
 net.Receive('GCAD_Open',function() boot(net.ReadString()) end) net.Receive('GCAD_Data',function() currentData=net.ReadTable() or {} if IsValid(frame) then if frame.isTerminal then refreshLists() elseif frame.login then terminal() end end end) 
 local function showPersonRecord(data)
     if not istable(data) then return end
