@@ -6,7 +6,10 @@ TOOL.ConfigName = ""
 TOOL.ClientConVar = {
     side = "front",
     scope = "car",
-    scale = "0.085"
+    scale = "0.085",
+    pitch = "0",
+    yaw = "0",
+    roll = "0"
 }
 
 if CLIENT then
@@ -50,6 +53,16 @@ function TOOL:LeftClick(trace)
     local hitPos=trace.HitPos + normal*0.8
     local worldAng=normal:Angle()
     worldAng:RotateAroundAxis(worldAng:Forward(),90)
+
+    -- User-controlled orientation offsets are applied around the plate's own
+    -- local axes, allowing it to be flipped or angled to match sloped bodywork.
+    local pitch=math.Clamp(tonumber(self:GetClientInfo("pitch")) or 0,-180,180)
+    local yaw=math.Clamp(tonumber(self:GetClientInfo("yaw")) or 0,-180,180)
+    local roll=math.Clamp(tonumber(self:GetClientInfo("roll")) or 0,-180,180)
+    worldAng:RotateAroundAxis(worldAng:Right(),pitch)
+    worldAng:RotateAroundAxis(worldAng:Up(),yaw)
+    worldAng:RotateAroundAxis(worldAng:Forward(),roll)
+
     local localPos=ent:WorldToLocal(hitPos)
     local localAng=ent:WorldToLocalAngles(worldAng)
 
@@ -84,6 +97,10 @@ function TOOL.BuildCPanel(panel)
     scope:AddChoice("This car only","car")
     scope:AddChoice("All cars of this model","model")
     panel:NumSlider("Plate size","gcad_plate_scale",0.025,0.2,3)
-    panel:Help("Left-click: place plate | Right-click: switch front/rear | Reload: switch car/model save scope.")
+    panel:Help("Orientation is relative to the clicked surface. Adjust these angles to make the plate face the correct direction.")
+    panel:NumSlider("Tilt / pitch","gcad_plate_pitch",-180,180,0)
+    panel:NumSlider("Turn / yaw","gcad_plate_yaw",-180,180,0)
+    panel:NumSlider("Spin / roll","gcad_plate_roll",-180,180,0)
+    panel:Help("Left-click: place plate | Right-click: switch front/rear | Reload: switch car/model save scope. Set angles before placing.")
     panel:Help("Individual car placement overrides the model-wide placement.")
 end
