@@ -61,9 +61,6 @@ end
 function TOOL.BuildCPanel(panel)
     panel:Help("Aim at the exact body surface where the plate should sit, then left-click.")
     panel:Help("Car settings override model defaults. Model settings apply to every vehicle with the same model on this server.")
-    panel:ComboBox("Plate side", "gcad_plate_side")
-        :AddChoice("Front plate", "front", true)
-    -- Populate choices explicitly to keep the selected values predictable.
     local side = panel:ComboBox("Plate side", "gcad_plate_side")
     side:AddChoice("Front plate", "front")
     side:AddChoice("Rear plate", "rear")
