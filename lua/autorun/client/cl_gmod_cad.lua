@@ -234,11 +234,9 @@ hook.Add('PostDrawTranslucentRenderables','GCAD_911Markers',function()
     local ply=LocalPlayer()
     if not IsValid(ply) then return end
     local eye=EyePos()
-    local now=CurTime()
     cam.IgnoreZ(true)
     for id,marker in pairs(GCAD911Markers) do
-        if now-marker.created>=15 then GCAD911Markers[id]=nil
-        elseif eye:DistToSqr(marker.pos)<5000*5000 then
+        if true then
             local pos=marker.pos
             local top=pos+Vector(0,0,220)
             render.SetColorMaterial()
@@ -253,6 +251,52 @@ hook.Add('PostDrawTranslucentRenderables','GCAD_911Markers',function()
         end
     end
     cam.IgnoreZ(false)
+end)
+
+
+-- Clientside physical plate decals. The server replicates GCAD_Plate on every registered vehicle.
+local GCADPlateEntities = GCADPlateEntities or {}
+local function GCAD_IsPlateVehicle(ent)
+    if not IsValid(ent) then return false end
+    local class=string.lower(ent:GetClass() or '')
+    return ent:IsVehicle() or string.find(class,'vehicle',1,true)~=nil or string.find(class,'scar',1,true)~=nil
+end
+local function GCAD_RefreshPlateEntities()
+    GCADPlateEntities={}
+    for _,ent in ipairs(ents.GetAll()) do
+        if GCAD_IsPlateVehicle(ent) then GCADPlateEntities[#GCADPlateEntities+1]=ent end
+    end
+end
+timer.Create('GCAD_PlateEntityCache',3,0,GCAD_RefreshPlateEntities)
+hook.Add('InitPostEntity','GCAD_InitialPlateCache',GCAD_RefreshPlateEntities)
+hook.Add('PostDrawTranslucentRenderables','GCAD_PhysicalPlates',function()
+    if not CAD.Config.ShowPhysicalPlates then return end
+    local eye=EyePos()
+    local maxDist=(CAD.Config.PlateRenderDistance or 900)^2
+    for i=#GCADPlateEntities,1,-1 do
+        local ent=GCADPlateEntities[i]
+        if not IsValid(ent) then
+            table.remove(GCADPlateEntities,i)
+        elseif ent:GetNW2String('GCAD_Plate','')~='' then
+            local plate=ent:GetNW2String('GCAD_Plate','')
+            local offset=CAD.Config.PlateOffsets[ent:GetClass()] or CAD.Config.DefaultPlateOffset
+            if offset and offset.pos and offset.ang then
+                local pos=ent:LocalToWorld(offset.pos)
+                if eye:DistToSqr(pos)<maxDist then
+                    local ang=ent:LocalToWorldAngles(offset.ang)
+                    ang:RotateAroundAxis(ang:Up(),90)
+                    cam.Start3D2D(pos,ang,offset.scale or 0.08)
+                        draw.RoundedBox(3,-92,-29,184,58,Color(15,18,22,255))
+                        draw.RoundedBox(2,-87,-24,174,48,CAD.Config.PlateBackgroundColor or Color(225,230,225))
+                        surface.SetDrawColor(35,45,50,255)
+                        surface.DrawOutlinedRect(-87,-24,174,48,2)
+                        draw.SimpleText(plate,'DermaLarge',0,-1,CAD.Config.PlateTextColor or Color(15,20,25),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
+                        draw.SimpleText('GCAD','DermaDefault',0,17,Color(70,85,90),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
+                    cam.End3D2D()
+                end
+            end
+        end
+    end
 end)
 
 hook.Add('Think','GCAD_CloseOnExit',function()
