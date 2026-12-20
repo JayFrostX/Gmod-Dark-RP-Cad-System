@@ -68,11 +68,12 @@ hook.Add('PlayerSay','GCAD_911Command',function(p,message)
     local details = description ~= '' and clean(description,CAD.Config.MaxCallDescription) or 'No additional details provided.'
     local caller = clean(name(p),48)
     local id = CAD.NextCallID
-    local call = {id=id,title='911 EMERGENCY CALL',details='Caller: '..caller..' | '..details,location=coords,status='OPEN',assigned='UNASSIGNED',x=pos.x,y=pos.y,z=pos.z,caller=caller}
+    local call = {id=id,title='911 EMERGENCY CALL',details='Caller: '..caller..' | '..details,location=coords,status='OPEN',assigned='UNASSIGNED',x=pos.x,y=pos.y,z=pos.z,caller=caller,created=os.time()}
     CAD.NextCallID = CAD.NextCallID + 1
     CAD.Calls[#CAD.Calls+1] = call
     CAD.CallMarkers[id] = {pos=pos,created=now}
     send911Marker(nil,id,pos,true)
+    timer.Simple(15,function() send911Marker(nil,id,pos,false) CAD.CallMarkers[id]=nil end)
     sql.Query('INSERT INTO gcad_calls (id,title,details,location,status,assigned,created,x,y,z) VALUES ('..id..','..q(call.title)..','..q(call.details)..','..q(coords)..',\'OPEN\',\'UNASSIGNED\','..os.time()..','..pos.x..','..pos.y..','..pos.z..')')
     net.Start('GCAD_911Notice') net.WriteUInt(id,16) net.Send(p)
     for officer in pairs(CAD.OpenUsers) do if IsValid(officer) and officer ~= p then notify(officer,'NEW 911 CALL #'..id..' - '..caller) end end
@@ -86,13 +87,13 @@ hook.Add('PlayerInitialSpawn','GCAD_Send911Markers',function(p)
     timer.Simple(3,function()
         if not IsValid(p) then return end
         for _,call in ipairs(CAD.Calls) do
-            if call.status~='CLOSED' and call.x and call.y and call.z then
+            if call.status~='CLOSED' and call.x and call.y and call.z and call.created and (os.time()-tonumber(call.created))<15 then
                 send911Marker(p,call.id,Vector(call.x,call.y,call.z),true)
             end
         end
     end)
 end)
-hook.Add('Initialize','GCAD_LoadCalls',function() local rows=sql.Query('SELECT * FROM gcad_calls ORDER BY id') if istable(rows) then for _,r in ipairs(rows) do local id=tonumber(r.id) or 0 CAD.Calls[#CAD.Calls+1]={id=id,title=r.title,details=r.details,location=r.location,status=r.status,assigned=r.assigned,x=tonumber(r.x),y=tonumber(r.y),z=tonumber(r.z)} if tonumber(r.x) and tonumber(r.y) and tonumber(r.z) then CAD.CallMarkers[id]={pos=Vector(tonumber(r.x),tonumber(r.y),tonumber(r.z)),created=CurTime()} end CAD.NextCallID=math.max(CAD.NextCallID,id+1) end end end)
+hook.Add('Initialize','GCAD_LoadCalls',function() local rows=sql.Query('SELECT * FROM gcad_calls ORDER BY id') if istable(rows) then for _,r in ipairs(rows) do local id=tonumber(r.id) or 0 CAD.Calls[#CAD.Calls+1]={id=id,title=r.title,details=r.details,location=r.location,status=r.status,assigned=r.assigned,x=tonumber(r.x),y=tonumber(r.y),z=tonumber(r.z),created=tonumber(r.created)} if tonumber(r.x) and tonumber(r.y) and tonumber(r.z) then CAD.CallMarkers[id]={pos=Vector(tonumber(r.x),tonumber(r.y),tonumber(r.z)),created=CurTime()} end CAD.NextCallID=math.max(CAD.NextCallID,id+1) end end end)
 concommand.Add('cad_addcall',function(p) if IsValid(p) and not p:IsAdmin() then return end local c={id=CAD.NextCallID,title='TEST CALL',details='Single-player test',location='Test location',status='OPEN',assigned='UNASSIGNED'} CAD.NextCallID=CAD.NextCallID+1 CAD.Calls[#CAD.Calls+1]=c sql.Query('INSERT INTO gcad_calls (id,title,details,location,status,assigned,created) VALUES ('..c.id..',\'TEST CALL\',\'Single-player test\',\'Test location\',\'OPEN\',\'UNASSIGNED\','..os.time()..')') end)
 concommand.Add('cad_resetcalls',function(p) if IsValid(p) and not p:IsAdmin() then return end CAD.Calls={} CAD.NextCallID=1 sql.Query('DELETE FROM gcad_calls') end)
 concommand.Add('cad_plate',function(p,_,args) if IsValid(p) and not p:IsAdmin() then return end local r=lookup(table.concat(args,' ')) if r then print('[GCAD] '..r.plate..' owner='..r.owner_name..' class='..r.class) else print('[GCAD] Plate not found') end end)
