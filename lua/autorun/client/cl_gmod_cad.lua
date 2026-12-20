@@ -6,7 +6,7 @@ local function lbl(p,t,x,y,w,h,font) local l=vgui.Create('DLabel',p) l:SetPos(x,
 local function refreshLists() if IsValid(callList) then callList:Clear() for _,c in ipairs(currentData.calls or {}) do callList:AddLine(c.id,c.title,c.location,c.status,c.assigned) end end if IsValid(peopleList) then peopleList:Clear() for _,x in ipairs(currentData.people or {}) do peopleList:AddLine(x.name,x.steamid,x.wanted and 'YES' or 'NO',x.unitStatus or 'AVAILABLE') end end if IsValid(unitLabel) then unitLabel:SetText('Current: '..tostring(currentData.unitStatus or 'AVAILABLE')..(currentData.isActive and '  •  ACTIVE' or '  •  NOT SIGNED IN')) end if IsValid(activeList) then activeList:Clear() for _,x in ipairs(currentData.activeUnits or {}) do activeList:AddLine(x.name,x.status or 'AVAILABLE',x.steamid) end end end
 local function terminal() if IsValid(frame) then frame:Remove() end frame=vgui.Create('DFrame') frame.login=true frame.isTerminal=true frame:SetSize(math.min(ScrW()-60,1050),math.min(ScrH()-60,680)) frame:Center() frame:SetTitle('') frame:MakePopup() frame:ShowCloseButton(false) frame.Paint=function(s,w,h) draw.RoundedBox(8,0,0,w,h,Color(8,16,27)) draw.RoundedBox(8,3,3,w-6,h-6,Color(14,27,42)) surface.SetDrawColor(40,140,185,150) surface.DrawOutlinedRect(2,2,w-4,h-4,2) end local w,h=frame:GetSize() lbl(frame,'MOBILE DATA TERMINAL  //  POLICE CAD',24,12,w-200,34,'DermaLarge') btn(frame,'POWER OFF [ ]',w-145,14,120,28,close) local sheet=vgui.Create('DPropertySheet',frame) sheet:SetPos(16,58) sheet:SetSize(w-32,h-74)
 local d=vgui.Create('DPanel',sheet) d.Paint=function(s,pw,ph) draw.RoundedBox(4,0,0,pw,ph,Color(16,29,44)) end local list=vgui.Create('DListView',d) callList=list list:SetPos(10,10) list:SetSize(w-85,h-205) list:SetDataHeight(28) for _,c in ipairs({'ID','CALL','LOCATION','STATUS','UNIT'}) do list:AddColumn(c) end for _,c in ipairs(currentData.calls or {}) do list:AddLine(c.id,c.title,c.location,c.status,c.assigned) end local t=vgui.Create('DTextEntry',d) t:SetPos(12,h-175) t:SetSize(190,28) t:SetPlaceholderText('Call title') local loc=vgui.Create('DTextEntry',d) loc:SetPos(210,h-175) loc:SetSize(190,28) loc:SetPlaceholderText('Location') local det=vgui.Create('DTextEntry',d) det:SetPos(408,h-175) det:SetSize(270,28) det:SetPlaceholderText('Details') btn(d,'CREATE CALL',12,h-138,130,30,function() action('new_call',t:GetValue(),det:GetValue(),loc:GetValue()) timer.Simple(.25,function() if IsValid(frame) then net.Start('GCAD_BootDone') net.SendToServer() end end) end) btn(d,'ENROUTE',152,h-138,110,30,function() local n=list:GetSelectedLine() if n then action('call_status',list:GetLine(n):GetValue(1),'ENROUTE') end end) btn(d,'ON SCENE',270,h-138,110,30,function() local n=list:GetSelectedLine() if n then action('call_status',list:GetLine(n):GetValue(1),'ONSCENE') end end) btn(d,'CLOSE CALL',388,h-138,110,30,function() local n=list:GetSelectedLine() if n then action('call_status',list:GetLine(n):GetValue(1),'CLOSED') end end) sheet:AddSheet('DISPATCH',d,'icon16/table.png')
-local u=vgui.Create('DPanel',sheet) u.Paint=function(s,pw,ph) draw.RoundedBox(4,0,0,pw,ph,Color(16,29,44)) end lbl(u,'UNIT STATUS',20,20,300,32,'DermaLarge') for i,s in ipairs({'AVAILABLE','ENROUTE','ONSCENE','BUSY','OFF_DUTY'}) do btn(u,s,20+(i-1)*145,80,135,36,function() action('unit_status',s) end) end local officerName=vgui.Create('DTextEntry',u) officerName:SetPos(20,65) officerName:SetSize(260,32) officerName:SetPlaceholderText('Enter your officer name / callsign') officerName:SetText(currentData.activeName or currentData.identity or '') btn(u,'SIGN IN ACTIVE',295,65,155,32,function() action('officer_active',officerName:GetValue()) end) btn(u,'GO OFF DUTY',460,65,140,32,function() action('officer_off','') end) unitLabel=lbl(u,'Current: '..tostring(currentData.unitStatus or 'AVAILABLE'),20,145,600,28,'DermaLarge') lbl(u,'ACTIVE OFFICERS',20,190,300,28,'DermaLarge') activeList=vgui.Create('DListView',u) activeList:SetPos(20,225) activeList:SetSize(math.min(w-100,760),math.max(120,h-340)) activeList:SetDataHeight(26) activeList:AddColumn('OFFICER / CALLSIGN') activeList:AddColumn('UNIT STATUS') activeList:AddColumn('STEAMID64') sheet:AddSheet('UNIT STATUS',u,'icon16/user.png')
+local u=vgui.Create('DPanel',sheet) u.Paint=function(s,pw,ph) draw.RoundedBox(4,0,0,pw,ph,Color(16,29,44)) end lbl(u,'UNIT STATUS',20,20,300,32,'DermaLarge') for i,s in ipairs({'AVAILABLE','ENROUTE','ONSCENE','BUSY','OFF_DUTY'}) do btn(u,s,20+(i-1)*145,112,135,36,function() action('unit_status',s) end) end local officerName=vgui.Create('DTextEntry',u) officerName:SetPos(20,65) officerName:SetSize(260,32) officerName:SetPlaceholderText('Enter your officer name / callsign') officerName:SetText(currentData.activeName or currentData.identity or '') btn(u,'SIGN IN ACTIVE',295,65,155,32,function() action('officer_active',officerName:GetValue()) end) btn(u,'GO OFF DUTY',460,65,140,32,function() action('officer_off','') end) unitLabel=lbl(u,'Current: '..tostring(currentData.unitStatus or 'AVAILABLE'),20,160,600,28,'DermaLarge') lbl(u,'ACTIVE OFFICERS',20,205,300,28,'DermaLarge') activeList=vgui.Create('DListView',u) activeList:SetPos(20,240) activeList:SetSize(math.min(w-100,760),math.max(120,h-355)) activeList:SetDataHeight(26) activeList:AddColumn('OFFICER / CALLSIGN') activeList:AddColumn('UNIT STATUS') activeList:AddColumn('STEAMID64') sheet:AddSheet('UNIT STATUS',u,'icon16/user.png')
 local l=vgui.Create('DPanel',sheet) l.Paint=function(s,pw,ph) draw.RoundedBox(4,0,0,pw,ph,Color(16,29,44)) end lbl(l,'REGISTRY LOOKUP',20,20,400,32,'DermaLarge') local p=vgui.Create('DTextEntry',l) p:SetPos(20,70) p:SetSize(280,32) p:SetPlaceholderText('License plate') btn(l,'SEARCH PLATE',310,70,140,32,function() action('lookup_plate',p:GetValue()) end) local person=vgui.Create('DTextEntry',l) person:SetPos(20,120) person:SetSize(280,32) person:SetPlaceholderText('Name / SteamID64') btn(l,'SEARCH PERSON',310,120,140,32,function() action('lookup_person',person:GetValue()) end) sheet:AddSheet('LOOKUP',l,'icon16/magnifier.png')
 local pe=vgui.Create('DPanel',sheet) pe.Paint=function(s,pw,ph) draw.RoundedBox(4,0,0,pw,ph,Color(16,29,44)) end local pl=vgui.Create('DListView',pe) peopleList=pl pl:SetPos(12,12) pl:SetSize(w-90,h-125) pl:SetDataHeight(28) pl:AddColumn('NAME') pl:AddColumn('STEAMID64') pl:AddColumn('WANTED') pl:AddColumn('UNIT STATUS') sheet:AddSheet('PERSONNEL',pe,'icon16/group.png') unitLabel=unitLabel or nil frame.isTerminal=true refreshLists() end
 local function boot(identity) if IsValid(frame) then frame:Remove() end frame=vgui.Create('DFrame') frame:SetSize(760,440) frame:Center() frame:SetTitle('') frame:MakePopup() frame:ShowCloseButton(false) frame.Paint=function(s,w,h) draw.RoundedBox(8,0,0,w,h,Color(3,10,18)) draw.RoundedBox(8,4,4,w-8,h-8,Color(7,20,34)) surface.SetDrawColor(30,130,180,120) surface.DrawOutlinedRect(4,4,w-8,h-8,2) end local w,h=frame:GetSize() lbl(frame,'GOVERNMENT  //  PUBLIC SAFETY NETWORK',28,24,w-56,26,'DermaDefaultBold') lbl(frame,'MOBILE DATA TERMINAL',28,90,w-56,60,'DermaLarge') lbl(frame,'SECURE CAD SYSTEM  •  INITIALIZING',30,160,w-60,24) local status=lbl(frame,'POWER SELF-TEST...',30,300,w-60,24,'DermaDefaultBold') local bar=vgui.Create('DProgress',frame) bar:SetPos(30,335,w-60,12) bar:SetFraction(0) local started=SysTime() frame.Think=function() if not IsValid(frame) then return end local f=math.Clamp((SysTime()-started)/(CAD.Config.BootDuration or 4.5),0,1) bar:SetFraction(f) local steps={'POWER SELF-TEST','LOADING DISPATCH MODULES','VERIFYING VEHICLE LINK','AUTHENTICATING SESSION','SYSTEM READY'} status:SetText(steps[math.min(5,math.floor(f*5)+1)]..'...') if f>=1 and not frame.login then frame.login=true btn(frame,'LOGIN AS '..string.upper(identity),w/2-115,370,230,36,function() net.Start('GCAD_BootDone') net.SendToServer() end) end end end
@@ -28,9 +28,29 @@ local function getToggleKey()
     return cookie.GetNumber('gcad_toggle_key', (CAD.Config and CAD.Config.ToggleKey) or KEY_RBRACKET)
 end
 
+local gcadToggleWasDown=false
+local gcadLastToggle=0
+local function tryToggleCAD()
+    if CurTime()-gcadLastToggle<0.35 then return end
+    gcadLastToggle=CurTime()
+    toggleCAD()
+end
+-- Keep the event hook for normal key events, plus a polling fallback because
+-- some GMod input contexts do not deliver PlayerButtonDown to client Lua.
 hook.Add('PlayerButtonDown','GCAD_Toggle',function(p,key)
     if p~=LocalPlayer() or key~=getToggleKey() then return end
-    toggleCAD()
+    tryToggleCAD()
+end)
+hook.Add('Think','GCAD_ToggleKeyPoll',function()
+    local key=getToggleKey()
+    if not key or key<=0 then gcadToggleWasDown=false return end
+    local down=input.IsKeyDown(key)
+    if down and not gcadToggleWasDown then
+        local focus=vgui.GetKeyboardFocus()
+        local typing=IsValid(focus) and (focus:GetClassName()=='TextEntry' or focus:GetClassName()=='DTextEntry')
+        if not typing then tryToggleCAD() end
+    end
+    gcadToggleWasDown=down
 end)
 
 hook.Add('PopulateToolMenu','GCAD_AddKeybindMenu',function()
@@ -52,7 +72,7 @@ hook.Add('PopulateToolMenu','GCAD_AddKeybindMenu',function()
             cookie.Set('gcad_toggle_key',tostring(KEY_RBRACKET))
             binder:SetValue(KEY_RBRACKET)
         end
-        panel:Help('You must be seated in a vehicle to open the CAD. The selected key is saved locally.')
+        panel:Help('Press the selected key to open or close CAD. The selected key is saved locally.')
     end)
 end)
 
@@ -67,21 +87,28 @@ hook.Add('PostDrawTranslucentRenderables','GCAD_911Markers',function()
     local ply=LocalPlayer()
     if not IsValid(ply) then return end
     local eye=EyePos()
+    local now=CurTime()
+    render.OverrideDepthEnable(true,false)
     for id,marker in pairs(GCAD911Markers) do
-        local pos=marker.pos
-        if eye:DistToSqr(pos)<5000*5000 then
-            local top=pos+Vector(0,0,220)
-            render.SetColorMaterial()
-            render.DrawBeam(pos+Vector(0,0,8),top,5,0,1,Color(255,25,35,230))
-            render.DrawSprite(pos+Vector(0,0,12),34,34,Color(255,20,30,230))
-            local ang=Angle(0,ply:EyeAngles().y-90,90)
-            cam.Start3D2D(top,ang,0.22)
-                draw.SimpleText('911 CALL #'..tostring(id),'DermaLarge',2,2,Color(0,0,0,240),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
-                draw.SimpleText('911 CALL #'..tostring(id),'DermaLarge',0,0,Color(255,35,35),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
-                draw.SimpleText('EXACT CALL LOCATION','DermaDefaultBold',0,28,Color(255,110,110),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
-            cam.End3D2D()
+        if now-marker.created>=15 then
+            GCAD911Markers[id]=nil
+        else
+            local pos=marker.pos
+            if eye:DistToSqr(pos)<5000*5000 then
+                local top=pos+Vector(0,0,220)
+                render.SetColorMaterial()
+                render.DrawBeam(pos+Vector(0,0,8),top,6,0,1,Color(255,20,30,245))
+                render.DrawSprite(pos+Vector(0,0,12),42,42,Color(255,15,25,245))
+                local ang=Angle(0,ply:EyeAngles().y-90,90)
+                cam.Start3D2D(top,ang,0.28)
+                    draw.SimpleText('911 CALL #'..tostring(id),'DermaLarge',2,2,Color(0,0,0,245),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
+                    draw.SimpleText('911 CALL #'..tostring(id),'DermaLarge',0,0,Color(255,35,35),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
+                    draw.SimpleText('EXACT CALL LOCATION','DermaDefaultBold',0,34,Color(255,110,110),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
+                cam.End3D2D()
+            end
         end
     end
+    render.OverrideDepthEnable(false,false)
 end)
 
 hook.Add('Think','GCAD_CloseOnExit',function()
