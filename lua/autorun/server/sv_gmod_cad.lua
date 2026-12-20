@@ -1,6 +1,6 @@
 GMOD_CAD = GMOD_CAD or {}
 local CAD=GMOD_CAD
-util.AddNetworkString('GCAD_Open') util.AddNetworkString('GCAD_BootDone') util.AddNetworkString('GCAD_Data') util.AddNetworkString('GCAD_Action') util.AddNetworkString('GCAD_Notice') util.AddNetworkString('GCAD_Close') util.AddNetworkString('GCAD_911Notice') util.AddNetworkString('GCAD_911Marker')
+util.AddNetworkString('GCAD_Open') util.AddNetworkString('GCAD_BootDone') util.AddNetworkString('GCAD_Data') util.AddNetworkString('GCAD_Action') util.AddNetworkString('GCAD_Notice') util.AddNetworkString('GCAD_Close') util.AddNetworkString('GCAD_911Notice') util.AddNetworkString('GCAD_911Marker') util.AddNetworkString('GCAD_PersonRecord')
 CAD.Calls=CAD.Calls or {} CAD.Units=CAD.Units or {} CAD.ActiveUnits=CAD.ActiveUnits or {} CAD.OpenUsers=CAD.OpenUsers or {} CAD.NextCallID=CAD.NextCallID or 1
 local function q(s) return sql.SQLStr(tostring(s or '')) end
 -- Garry's Mod provides sql.Query, not sql.QueryRow. Normalize single-row reads.
@@ -23,6 +23,7 @@ local callColumns = {}
 local columnRows = sql.Query('PRAGMA table_info(gcad_calls)') or {}
 for _, column in ipairs(columnRows) do callColumns[column.name] = true end
 for _, column in ipairs({'x','y','z'}) do if not callColumns[column] then sql.Query('ALTER TABLE gcad_calls ADD COLUMN '..column..' REAL') end end
+if not sql.TableExists('gcad_charges') then sql.Query('CREATE TABLE gcad_charges (id INTEGER PRIMARY KEY AUTOINCREMENT, steamid TEXT, description TEXT, created INTEGER, officer TEXT)') end
 CAD.CallMarkers = CAD.CallMarkers or {} CAD.Last911 = CAD.Last911 or {}
 local function plateNew() local chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789' for a=1,200 do local s=CAD.Config.PlatePrefix or 'GC' for i=1,math.max(3,CAD.Config.PlateLength or 6) do local n=math.random(#chars) s=s..chars:sub(n,n) end if not sql.QueryValue('SELECT plate FROM gcad_plates WHERE plate='..q(s)) then return s end end return 'GC'..util.CRC(tostring(SysTime())) end
 local function identity(v,p) local id=v.CADVehicleID or v.VehicleID or v.vehicleID if id then return 'framework:'..tostring(id) end return 'fallback:'..p:SteamID64()..':'..v:GetClass()..':'..v:GetModel() end
@@ -36,6 +37,38 @@ local function send911Marker(target,id,pos,active)
     net.WriteBool(active~=false)
     if IsValid(target) then net.Send(target) else net.Broadcast() end
 end
+
+local function deleteCall(id)
+    for i=#CAD.Calls,1,-1 do
+        if tonumber(CAD.Calls[i].id)==tonumber(id) then
+            local call=CAD.Calls[i]
+            if call.x and call.y and call.z then send911Marker(nil,id,Vector(call.x,call.y,call.z),false) end
+            table.remove(CAD.Calls,i)
+            sql.Query('DELETE FROM gcad_calls WHERE id='..tonumber(id))
+            return true
+        end
+    end
+    return false
+end
+local function sendPersonRecord(requester,term)
+    term=string.Trim(tostring(term or ''))
+    local target
+    for _,candidate in ipairs(player.GetAll()) do
+        if string.lower(name(candidate))==string.lower(term) or candidate:SteamID64()==term or candidate:SteamID()==term then target=candidate break end
+    end
+    if not IsValid(target) then notify(requester,'No online person found. Person model lookup requires the player to be online.') return end
+    local sid=target:SteamID64()
+    local record={name=name(target),steamid=sid,model=target:GetModel(),online=true,wanted=target.getDarkRPVar and target:getDarkRPVar('wanted') or false,vehicles={},charges={}}
+    local rows=sql.Query('SELECT plate,class,model FROM gcad_plates WHERE owner='..q(sid)..' ORDER BY created DESC') or {}
+    for _,row in ipairs(rows) do record.vehicles[#record.vehicles+1]={plate=row.plate,class=row.class,model=row.model} end
+    local charges=sql.Query('SELECT description,created,officer FROM gcad_charges WHERE steamid='..q(sid)..' ORDER BY created DESC') or {}
+    for _,row in ipairs(charges) do record.charges[#record.charges+1]={description=row.description,date=os.date('%Y-%m-%d %H:%M',tonumber(row.created) or os.time()),officer=row.officer} end
+    if record.wanted then
+        local reason=target.getDarkRPVar and target:getDarkRPVar('wantedReason')
+        if isstring(reason) and reason~='' then table.insert(record.charges,1,{description='CURRENT WANTED REASON: '..reason,date='ACTIVE'}) end
+    end
+    net.Start('GCAD_PersonRecord') net.WriteTable(record) net.Send(requester)
+end
 local function sendData(p) if not IsValid(p) then return end local people={} for _,x in ipairs(player.GetAll()) do people[#people+1]={name=name(x),steamid=x:SteamID64(),wanted=x.getDarkRPVar and x:getDarkRPVar('wanted') or false,unitStatus=CAD.Units[x:SteamID64()] or 'AVAILABLE'} end net.Start('GCAD_Data') local active={} for sid,u in pairs(CAD.ActiveUnits) do active[#active+1]={steamid=sid,name=u.name,status=u.status or 'AVAILABLE'} end net.WriteTable({calls=CAD.Calls,people=people,activeUnits=active,unitStatus=CAD.Units[p:SteamID64()] or 'AVAILABLE',identity=name(p),activeName=(CAD.ActiveUnits[p:SteamID64()] or {}).name or name(p),isActive=CAD.ActiveUnits[p:SteamID64()]~=nil,isDispatcher=dispatch(p)}) net.Send(p) end
 local function broadcastData() for p in pairs(CAD.OpenUsers) do if IsValid(p) then sendData(p) else CAD.OpenUsers[p]=nil end end end
 -- Periodic safety refresh keeps open CAD terminals current even if an event update is missed.
@@ -45,10 +78,12 @@ net.Receive('GCAD_Action',function(_,p) if not IsValid(p) or not police(p) then 
 if a=='officer_active' then local officerName=clean(net.ReadString(),48) if officerName=='' then officerName=name(p) end CAD.ActiveUnits[p:SteamID64()]={name=officerName,status=CAD.Units[p:SteamID64()] or 'AVAILABLE'} notify(p,'You are now marked ACTIVE as '..officerName..'.') broadcastData()
 elseif a=='officer_off' then CAD.ActiveUnits[p:SteamID64()]=nil notify(p,'You are now marked OFF DUTY.') broadcastData()
 elseif a=='unit_status' then local s=clean(net.ReadString(),24) if not ({AVAILABLE=true,ENROUTE=true,ONSCENE=true,BUSY=true,OFF_DUTY=true})[s] then return end CAD.Units[p:SteamID64()]=s if CAD.ActiveUnits[p:SteamID64()] then CAD.ActiveUnits[p:SteamID64()].status=s end notify(p,'Unit status: '..s) broadcastData()
-elseif a=='new_call' then if not dispatch(p) then notify(p,'Dispatcher permissions required.') return end local t=clean(net.ReadString(),80) local d=clean(net.ReadString(),CAD.Config.MaxCallDescription) local l=clean(net.ReadString(),100) if t=='' then return end local c={id=CAD.NextCallID,title=t,details=d,location=l,status='OPEN',assigned='UNASSIGNED'} CAD.NextCallID=CAD.NextCallID+1 CAD.Calls[#CAD.Calls+1]=c sql.Query('INSERT INTO gcad_calls (id,title,details,location,status,assigned,created) VALUES ('..c.id..','..q(t)..','..q(d)..','..q(l)..',\'OPEN\',\'UNASSIGNED\','..os.time()..')') broadcastData()
+elseif a=='new_call' then if not dispatch(p) then notify(p,'Dispatcher permissions required.') return end local t=clean(net.ReadString(),80) local d=clean(net.ReadString(),CAD.Config.MaxCallDescription) local l=clean(net.ReadString(),100) if t=='' then return end local c={id=CAD.NextCallID,title=t,details=d,location=l,status='OPEN',assigned='UNASSIGNED',created=os.time()} CAD.NextCallID=CAD.NextCallID+1 CAD.Calls[#CAD.Calls+1]=c sql.Query('INSERT INTO gcad_calls (id,title,details,location,status,assigned,created) VALUES ('..c.id..','..q(t)..','..q(d)..','..q(l)..',\'OPEN\',\'UNASSIGNED\','..os.time()..')') broadcastData()
+elseif a=='delete_call' then local id=net.ReadUInt(16) if deleteCall(id) then notify(p,'Call #'..id..' deleted.') broadcastData() else notify(p,'Call not found.') end
+elseif a=='add_charge' then local term=clean(net.ReadString(),80) local description=clean(net.ReadString(),180) if term=='' or description=='' then notify(p,'Enter a person and charge description.') return end local target for _,candidate in ipairs(player.GetAll()) do if string.lower(name(candidate))==string.lower(term) or candidate:SteamID64()==term or candidate:SteamID()==term then target=candidate break end end if not IsValid(target) then notify(p,'Person must be online to add a charge.') return end sql.Query('INSERT INTO gcad_charges (steamid,description,created,officer) VALUES ('..q(target:SteamID64())..','..q(description)..','..os.time()..','..q(name(p))..')') notify(p,'Charge added to '..name(target)..'\'s record.') sendPersonRecord(p,term)
 elseif a=='call_status' then local id=net.ReadUInt(16) local s=clean(net.ReadString(),20) if not ({OPEN=true,ENROUTE=true,ONSCENE=true,CLOSED=true})[s] then return end for _,c in ipairs(CAD.Calls) do if c.id==id then c.status=s sql.Query('UPDATE gcad_calls SET status='..q(s)..' WHERE id='..id) if s=='CLOSED' and c.x and c.y and c.z then send911Marker(nil,id,Vector(c.x,c.y,c.z),false) end break end end broadcastData()
 elseif a=='lookup_plate' then local r=lookup(net.ReadString()) if r then notify(p,'PLATE '..r.plate..' | '..r.owner_name..' | '..r.class..' | '..r.model) else notify(p,'Plate not found.') end
-elseif a=='lookup_person' then local term=string.lower(clean(net.ReadString(),80)) local out={} for _,x in ipairs(player.GetAll()) do if string.find(string.lower(name(x)),term,1,true) or string.find(x:SteamID64(),term,1,true) then out[#out+1]=name(x)..' ('..x:SteamID64()..')' end end notify(p,#out>0 and table.concat(out,' | ') or 'No online person found.') end end)
+elseif a=='lookup_person' then local term=clean(net.ReadString(),80) sendPersonRecord(p,term) end end)
 net.Receive('GCAD_BootDone',function(_,p) if not IsValid(p) or not police(p) then return end if requiresVehicle() and not allowed(vehicle(p)) then notify(p,'Vehicle access lost.') return end CAD.OpenUsers[p]=true sendData(p) end)
 net.Receive('GCAD_Close',function(_,p) CAD.OpenUsers[p]=nil end)
 hook.Add('PlayerDisconnected','GCAD_RemoveOpenUser',function(p) CAD.OpenUsers[p]=nil CAD.ActiveUnits[p:SteamID64()]=nil CAD.Units[p:SteamID64()]=nil broadcastData() end)
@@ -93,7 +128,20 @@ hook.Add('PlayerInitialSpawn','GCAD_Send911Markers',function(p)
         end
     end)
 end)
-hook.Add('Initialize','GCAD_LoadCalls',function() local rows=sql.Query('SELECT * FROM gcad_calls ORDER BY id') if istable(rows) then for _,r in ipairs(rows) do local id=tonumber(r.id) or 0 CAD.Calls[#CAD.Calls+1]={id=id,title=r.title,details=r.details,location=r.location,status=r.status,assigned=r.assigned,x=tonumber(r.x),y=tonumber(r.y),z=tonumber(r.z),created=tonumber(r.created)} if tonumber(r.x) and tonumber(r.y) and tonumber(r.z) then CAD.CallMarkers[id]={pos=Vector(tonumber(r.x),tonumber(r.y),tonumber(r.z)),created=CurTime()} end CAD.NextCallID=math.max(CAD.NextCallID,id+1) end end end)
+hook.Add('Initialize','GCAD_LoadCalls',function() expireOldCalls()  local rows=sql.Query('SELECT * FROM gcad_calls ORDER BY id') if istable(rows) then for _,r in ipairs(rows) do local id=tonumber(r.id) or 0 CAD.Calls[#CAD.Calls+1]={id=id,title=r.title,details=r.details,location=r.location,status=r.status,assigned=r.assigned,x=tonumber(r.x),y=tonumber(r.y),z=tonumber(r.z),created=tonumber(r.created)} if tonumber(r.x) and tonumber(r.y) and tonumber(r.z) then CAD.CallMarkers[id]={pos=Vector(tonumber(r.x),tonumber(r.y),tonumber(r.z)),created=CurTime()} end CAD.NextCallID=math.max(CAD.NextCallID,id+1) end end end)
+
+local function expireOldCalls()
+    local cutoff=os.time()-600
+    local expired={}
+    for i=#CAD.Calls,1,-1 do
+        local call=CAD.Calls[i]
+        if (tonumber(call.created) or os.time())<=cutoff then expired[#expired+1]=tonumber(call.id) end
+    end
+    for _,id in ipairs(expired) do deleteCall(id) end
+    if #expired>0 then broadcastData() end
+end
+timer.Create('GCAD_CallExpiration',30,0,expireOldCalls)
+
 concommand.Add('cad_addcall',function(p) if IsValid(p) and not p:IsAdmin() then return end local c={id=CAD.NextCallID,title='TEST CALL',details='Single-player test',location='Test location',status='OPEN',assigned='UNASSIGNED'} CAD.NextCallID=CAD.NextCallID+1 CAD.Calls[#CAD.Calls+1]=c sql.Query('INSERT INTO gcad_calls (id,title,details,location,status,assigned,created) VALUES ('..c.id..',\'TEST CALL\',\'Single-player test\',\'Test location\',\'OPEN\',\'UNASSIGNED\','..os.time()..')') end)
 concommand.Add('cad_resetcalls',function(p) if IsValid(p) and not p:IsAdmin() then return end CAD.Calls={} CAD.NextCallID=1 sql.Query('DELETE FROM gcad_calls') end)
 concommand.Add('cad_plate',function(p,_,args) if IsValid(p) and not p:IsAdmin() then return end local r=lookup(table.concat(args,' ')) if r then print('[GCAD] '..r.plate..' owner='..r.owner_name..' class='..r.class) else print('[GCAD] Plate not found') end end)
