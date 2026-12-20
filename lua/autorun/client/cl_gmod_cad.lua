@@ -272,12 +272,12 @@ timer.Create('GCAD_PlateEntityCache',2,0,GCAD_RefreshPlateEntities)
 hook.Add('InitPostEntity','GCAD_InitialPlateCache',GCAD_RefreshPlateEntities)
 local function GCAD_DrawPlate(plate,pos,ang,scale)
     cam.Start3D2D(pos,ang,scale)
-        draw.RoundedBox(3,-92,-29,184,58,Color(15,18,22,255))
-        draw.RoundedBox(2,-87,-24,174,48,CAD.Config.PlateBackgroundColor or Color(225,230,225))
-        surface.SetDrawColor(35,45,50,255)
-        surface.DrawOutlinedRect(-87,-24,174,48,2)
-        draw.SimpleText(plate,'DermaLarge',0,-1,CAD.Config.PlateTextColor or Color(15,20,25),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
-        draw.SimpleText('GCAD','DermaDefault',0,17,Color(70,85,90),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
+        draw.RoundedBox(3,-160,-50,320,100,Color(12,15,18,255))
+        draw.RoundedBox(2,-153,-43,306,86,CAD.Config.PlateBackgroundColor or Color(235,238,230))
+        surface.SetDrawColor(25,35,40,255)
+        surface.DrawOutlinedRect(-153,-43,306,86,3)
+        draw.SimpleText(plate,'DermaLarge',0,-5,CAD.Config.PlateTextColor or Color(10,15,20),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
+        draw.SimpleText('GCAD  •  REGISTERED','DermaDefaultBold',0,31,Color(55,70,75),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
     cam.End3D2D()
 end
 hook.Add('PostDrawTranslucentRenderables','GCAD_PhysicalPlates',function()
@@ -293,15 +293,17 @@ hook.Add('PostDrawTranslucentRenderables','GCAD_PhysicalPlates',function()
             if plate~='' and eye:DistToSqr(ent:WorldSpaceCenter())<maxDist then
                 local mins,maxs=ent:OBBMins(),ent:OBBMaxs()
                 local centerY=(mins.y+maxs.y)*0.5
-                local z=mins.z+(maxs.z-mins.z)*0.38
-                local frontLocal=Vector(maxs.x+0.8,centerY,z)
-                local rearLocal=Vector(mins.x-0.8,centerY,z)
+                -- Center the plates low on the front and rear body panels.
+                local z=mins.z+(maxs.z-mins.z)*0.22
+                local inset=math.max(0.15,(maxs.x-mins.x)*0.008)
+                local frontLocal=Vector(maxs.x-inset,centerY,z)
+                local rearLocal=Vector(mins.x+inset,centerY,z)
                 local frontPos=ent:LocalToWorld(frontLocal)
                 local rearPos=ent:LocalToWorld(rearLocal)
                 local frontAng=ent:LocalToWorldAngles(Angle(0,90,90))
                 local rearAng=ent:LocalToWorldAngles(Angle(0,-90,90))
-                GCAD_DrawPlate(plate,frontPos,frontAng,0.055)
-                GCAD_DrawPlate(plate,rearPos,rearAng,0.055)
+                GCAD_DrawPlate(plate,frontPos,frontAng,0.085)
+                GCAD_DrawPlate(plate,rearPos,rearAng,0.085)
             end
         end
     end
