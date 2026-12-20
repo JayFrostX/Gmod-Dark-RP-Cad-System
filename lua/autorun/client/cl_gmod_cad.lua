@@ -117,7 +117,7 @@ local function boot(identity)
             row:SetAlpha(math.Clamp((fraction-(i-1)*0.12)*900,0,255))
         end
         if fraction>=1 and not IsValid(loginButton) then
-            loginButton=btn(self,'AUTHENTICATE  /  LOGIN AS '..string.upper(tostring(identity or 'OPERATOR')),w/2-190,510,380,34,function()
+            loginButton=btn(self,'AUTHENTICATE  /  LOGIN AS '..string.upper(tostring(identity or 'OPERATOR')),self:GetWide()/2-190,510,380,34,function()
                 if IsValid(self) then self.login=true end
                 net.Start('GCAD_BootDone')
                 net.SendToServer()
