@@ -24,3 +24,11 @@ Uses standard GMod vehicle entities and does not require a specific base. It can
 Generic vehicles have no universal permanent vehicle ID. Fallback identity is SteamID64 + entity class + model; identical vehicles owned by one player share that fallback record unless an adapter provides a stable unique ID. This is documented rather than using transient EntIndex values.
 
 Single-player uses the listen server's SQLite and net messages. The addon is a gameplay CAD, not a real-world dispatch service.
+
+## License plate Tool Gun editor
+- Find **GCAD License Plate Editor** in the Tool Gun under Construction.
+- Choose Front or Rear and choose **This car only** or **All cars of this model**.
+- Aim at the vehicle's actual plate mounting surface and left-click to save that side's placement.
+- Individual car placements override the model-wide default. The model-wide setting is shared by every player using that exact model on this server.
+- Placements are saved in the server's SQLite database and persist across map changes and server restarts. Each server has its own database and settings.
+- In multiplayer, the editor is restricted to admins. Single-player testing is allowed.
