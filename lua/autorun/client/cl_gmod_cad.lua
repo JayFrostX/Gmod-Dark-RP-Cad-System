@@ -11,5 +11,41 @@ local function boot(identity) if IsValid(frame) then frame:Remove() end frame=vg
 net.Receive('GCAD_Open',function() boot(net.ReadString()) end) net.Receive('GCAD_Data',function() currentData=net.ReadTable() or {} if IsValid(frame) and frame.login then terminal() end end) net.Receive('GCAD_Notice',function() notification.AddLegacy(net.ReadString(),NOTIFY_GENERIC,4) surface.PlaySound('buttons/button15.wav') end)
 local function toggleCAD() local p=LocalPlayer() if not IsValid(p) then return end if IsValid(frame) then close() return end if CAD.Config and CAD.Config.RequireVehicle and not IsValid(p:GetVehicle()) then notification.AddLegacy('Enter a vehicle to access CAD.',NOTIFY_ERROR,3) return end net.Start('GCAD_Action') net.WriteString('request_open') net.SendToServer() end
 concommand.Add('gcad_toggle',toggleCAD)
-hook.Add('PlayerButtonDown','GCAD_Toggle',function(p,key) if p~=LocalPlayer() or key~=((CAD.Config and CAD.Config.ToggleKey) or KEY_RBRACKET) then return end toggleCAD() end)
-hook.Add('Think','GCAD_CloseOnExit',function() if IsValid(frame) then local p=LocalPlayer() if IsValid(p) and not p:InVehicle() then close() end end end)
+local function getToggleKey()
+    return cookie.GetNumber('gcad_toggle_key', (CAD.Config and CAD.Config.ToggleKey) or KEY_RBRACKET)
+end
+
+hook.Add('PlayerButtonDown','GCAD_Toggle',function(p,key)
+    if p~=LocalPlayer() or key~=getToggleKey() then return end
+    toggleCAD()
+end)
+
+hook.Add('PopulateToolMenu','GCAD_AddKeybindMenu',function()
+    spawnmenu.AddToolMenuOption('Utilities','User','GCAD_Keybind','Police CAD','','',function(panel)
+        panel:ClearControls()
+        panel:Help('Choose the keyboard key used to open or close the in-vehicle CAD.')
+        local binder=vgui.Create('DBinder',panel)
+        binder:SetValue(getToggleKey())
+        binder:SetTall(28)
+        binder.OnChange=function(self,num)
+            if num and num>0 then
+                cookie.Set('gcad_toggle_key',tostring(num))
+                self:SetValue(num)
+            end
+        end
+        panel:AddItem(binder)
+        local reset=panel:Button('Reset to ]')
+        reset.DoClick=function()
+            cookie.Set('gcad_toggle_key',tostring(KEY_RBRACKET))
+            binder:SetValue(KEY_RBRACKET)
+        end
+        panel:Help('You must be seated in a vehicle to open the CAD. The selected key is saved locally.')
+    end)
+end)
+
+hook.Add('Think','GCAD_CloseOnExit',function()
+    if IsValid(frame) then
+        local p=LocalPlayer()
+        if IsValid(p) and not p:InVehicle() then close() end
+    end
+end)
