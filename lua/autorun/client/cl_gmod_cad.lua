@@ -56,6 +56,28 @@ hook.Add('PopulateToolMenu','GCAD_AddKeybindMenu',function()
     end)
 end)
 
+hook.Add('PostDrawTranslucentRenderables','GCAD_911Markers',function()
+    if not currentData or not istable(currentData.calls) then return end
+    local eye = EyePos()
+    local ply = LocalPlayer()
+    if not IsValid(ply) then return end
+    for _, call in ipairs(currentData.calls) do
+        local x,y,z = tonumber(call.x),tonumber(call.y),tonumber(call.z)
+        if x and y and z and call.status ~= 'CLOSED' then
+            local pos = Vector(x,y,z)
+            if eye:DistToSqr(pos) < 1200*1200 then
+                local markerPos = pos + Vector(0,0,48)
+                local ang = Angle(0,ply:EyeAngles().y-90,90)
+                cam.Start3D2D(markerPos,ang,0.18)
+                    draw.SimpleText('911 CALL #'..tostring(call.id),'DermaLarge',2,2,Color(0,0,0,220),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
+                    draw.SimpleText('911 CALL #'..tostring(call.id),'DermaLarge',0,0,Color(255,35,35),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
+                    draw.SimpleText('CALL LOCATION','DermaDefaultBold',0,27,Color(255,95,95),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
+                cam.End3D2D()
+            end
+        end
+    end
+end)
+
 hook.Add('Think','GCAD_CloseOnExit',function()
     if IsValid(frame) then
         local p=LocalPlayer()
