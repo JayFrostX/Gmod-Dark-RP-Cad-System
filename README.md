@@ -32,3 +32,4 @@ Single-player uses the listen server's SQLite and net messages. The addon is a g
 - Individual car placements override the model-wide default. The model-wide setting is shared by every player using that exact model on this server.
 - Placements are saved in the server's SQLite database and persist across map changes and server restarts. Each server has its own database and settings.
 - In multiplayer, the editor is restricted to admins. Single-player testing is allowed.
+- For vehicles that expose a stable framework vehicle ID, per-car offsets remain attached to that vehicle across respawns/restarts. Generic spawned entities do not have a permanent identity in Garry's Mod; their per-car override is tied to that entity registration, so a newly spawned replacement cannot automatically be identified as the same physical car. Use the Model scope when you need a placement that reliably carries over to every future spawn of that model.
