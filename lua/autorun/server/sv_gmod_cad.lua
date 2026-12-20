@@ -27,7 +27,18 @@ if not sql.TableExists('gcad_charges') then sql.Query('CREATE TABLE gcad_charges
 CAD.CallMarkers = CAD.CallMarkers or {} CAD.Last911 = CAD.Last911 or {}
 local function plateNew() local chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789' for a=1,200 do local s=CAD.Config.PlatePrefix or 'GC' for i=1,math.max(3,CAD.Config.PlateLength or 6) do local n=math.random(#chars) s=s..chars:sub(n,n) end if not sql.QueryValue('SELECT plate FROM gcad_plates WHERE plate='..q(s)) then return s end end return 'GC'..util.CRC(tostring(SysTime())) end
 local function identity(v,p) local id=v.CADVehicleID or v.VehicleID or v.vehicleID if id then return 'framework:'..tostring(id) end local creation=v:GetCreationID() return 'entity:'..p:SteamID64()..':'..v:EntIndex()..':'..tostring(creation) end
-function CAD.RegisterVehicle(v,p) if not IsValid(v) or not IsValid(p) then return end local key=identity(v,p) local row=queryRow('SELECT plate,owner_name FROM gcad_plates WHERE identity='..q(key)) if not row then sql.Query('INSERT OR IGNORE INTO gcad_plates VALUES ('..q(key)..','..q(plateNew())..','..q(p:SteamID64())..','..q(name(p))..','..q(v:GetClass())..','..q(v:GetModel())..','..os.time()..')') row=queryRow('SELECT plate,owner_name FROM gcad_plates WHERE identity='..q(key)) end if row then v:SetNW2String('GCAD_Plate',row.plate) v:SetNW2String('GCAD_PlateOwner',row.owner_name or name(p)) end end
+function CAD.RegisterVehicle(v,p)
+    if not IsValid(v) or not IsValid(p) then return end
+    local key=identity(v,p)
+    local plate=v:GetNW2String('GCAD_Plate','')
+    if plate=='' then plate=plateNew() end
+    local ownerName=name(p)
+    sql.Query('INSERT OR REPLACE INTO gcad_plates (identity,plate,owner,owner_name,class,model,created) VALUES ('..q(key)..','..q(plate)..','..q(p:SteamID64())..','..q(ownerName)..','..q(v:GetClass())..','..q(v:GetModel())..','..os.time()..')')
+    v.GCADPlateIdentity=key
+    v:SetNW2String('GCAD_PlateIdentity',key)
+    v:SetNW2String('GCAD_Plate',plate)
+    v:SetNW2String('GCAD_PlateOwner',ownerName)
+end
 local function lookup(plate) return queryRow('SELECT * FROM gcad_plates WHERE plate='..q(string.upper(string.gsub(clean(plate,24),'%s+','')))) end
 local function notify(p,s) net.Start('GCAD_Notice') net.WriteString(s) net.Send(p) end
 local function send911Marker(target,id,pos,active)
@@ -93,7 +104,6 @@ local function registerSpawnedVehicle(p,v)
         if IsValid(p) and IsValid(v) then CAD.RegisterVehicle(v,p) end
     end)
 end
-hook.Add('PlayerEnteredVehicle','GCAD_Register',function(p,v) registerSpawnedVehicle(p,v) end)
 -- Sandbox's Q menu uses PlayerSpawnedVehicle for vehicle scripts and PlayerSpawnedSENT
 -- for scripted entities; SCars commonly arrives through the latter.
 hook.Add('PlayerSpawnedVehicle','GCAD_RegisterSpawnedVehicle',registerSpawnedVehicle)
