@@ -251,8 +251,42 @@ hook.Add('PostDrawTranslucentRenderables','GCAD_911Markers',function()
 end)
 
 
--- Clientside physical plate panels, positioned from each vehicle's own model bounds.
+-- Clientside physical plates. SCars models are registered by their actual model paths.
+-- Prefer model-authored attachment points when present; use each model's own OBB as fallback.
 local GCADPlateEntities = GCADPlateEntities or {}
+local GCAD_SCARS_MODELS = {
+    ["models/dean/gtaiv/vehicles/comet_sep.mdl"]=true,
+    ["models/Vigilante8/stagpickup1.mdl"]=true, ["models/Splayn/cadillac.mdl"]=true,
+    ["models/Vigilante8/clydesdale1.mdl"]=true, ["models/tiggomods/vehicles/humvee.mdl"]=true,
+    ["models/huntley1.mdl"]=true, ["models/Splayn/ford_mustang_fastback_gt.mdl"]=true,
+    ["models/seat_m/seat_02.mdl"]=true, ["models/Splayn/belair.mdl"]=true,
+    ["models/bobcat.mdl"]=true, ["models/DIPRIP/Ratmobile/Ratmobile.mdl"]=true,
+    ["models/DIPRIP/Hedgehog/Hedgehog.mdl"]=true, ["models/Splayn/chevy66.mdl"]=true,
+    ["models/dean/gtaiv/vehicles/banshee_sep.mdl"]=true, ["models/DIPRIP/Chaos126p/Chaos126p.mdl"]=true,
+    ["models/Splayn/camaro_wow.mdl"]=true, ["models/delorean_prop.mdl"]=true,
+    ["models/Splayn/studebaker_lark.mdl"]=true, ["models/Splayn/impala88_sep.mdl"]=true,
+    ["models/Borderlands/Bus/bus.mdl"]=true, ["models/Splayn/fordgt.mdl"]=true,
+    ["models/Splayn/cars/police_imp1.mdl"]=true, ["models/Splayn/hummer_h2.mdl"]=true,
+    ["models/sabregt_sep.mdl"]=true, ["models/taxi1.mdl"]=true,
+    ["models/Vigilante8/mothtruck.mdl"]=true, ["models/tiggogm/vehicles/yamahayfz450.mdl"]=true,
+    ["models/tiggomods/vehicles/ferrari360.mdl"]=true, ["models/tiggomods/vehicles/fordmustang1.mdl"]=true,
+    ["models/tiggomods/vehicles/FerrariF430.mdl"]=true, ["models/tiggomods/vehicles/1996corvette.mdl"]=true,
+    ["models/tiggomods/tanks/m1a1/body.mdl"]=true, ["models/tiggomods/vehicles/suprarz.mdl"]=true,
+    ["models/tiggomods/vehicles/vipercc.mdl"]=true, ["models/tiggomods/vehicles/NissanSkyline.mdl"]=true,
+    ["models/tiggomods/vehicles/lambomurci.mdl"]=true, ["models/tiggomods/vehicles/ram.mdl"]=true,
+    ["models/tiggomods/vehicles/lambodiablop.mdl"]=true, ["models/ilcar/ilcar.mdl"]=true,
+    ["models/tiggomods/vehicles/porsche911p.mdl"]=true, ["models/tiggomods/vehicles/ferrarif50.mdl"]=true,
+    ["models/tiggomods/vehicles/lambodiablo.mdl"]=true, ["models/tiggomods/vehicles/racecarl4d2.mdl"]=true,
+    ["models/tiggomods/vehicles/carreragt.mdl"]=true, ["models/tiggomods/vehicles/PaganiZonda.mdl"]=true,
+    ["models/tiggomods/vehicles/toyotagt1.mdl"]=true, ["models/tiggomods/vehicles/brera.mdl"]=true,
+    ["models/tiggomods/vehicles/lambomurcip.mdl"]=true, ["models/tiggomods/vehicles/porsche911.mdl"]=true,
+    ["models/tiggomods/vehicles/vipersrt10.mdl"]=true
+}
+-- Optional exact local-space overrides. Keys are lower-case model paths.
+-- Format: { front={pos=Vector(...),ang=Angle(...)}, rear={...}, scale=number }.
+-- Populate these only after measuring the actual mounted plate surfaces in-game.
+CAD.Config.PlateModelOffsets = CAD.Config.PlateModelOffsets or {}
+
 local function GCAD_IsPlateVehicle(ent)
     if not IsValid(ent) then return false end
     local class=string.lower(ent:GetClass() or '')
@@ -270,7 +304,9 @@ local function GCAD_RefreshPlateEntities()
 end
 timer.Create('GCAD_PlateEntityCache',2,0,GCAD_RefreshPlateEntities)
 hook.Add('InitPostEntity','GCAD_InitialPlateCache',GCAD_RefreshPlateEntities)
+
 local function GCAD_DrawPlate(plate,pos,ang,scale)
+    scale=scale or 0.085
     cam.Start3D2D(pos,ang,scale)
         draw.RoundedBox(3,-160,-50,320,100,Color(12,15,18,255))
         draw.RoundedBox(2,-153,-43,306,86,CAD.Config.PlateBackgroundColor or Color(235,238,230))
@@ -280,6 +316,57 @@ local function GCAD_DrawPlate(plate,pos,ang,scale)
         draw.SimpleText('GCAD  •  REGISTERED','DermaDefaultBold',0,31,Color(55,70,75),TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER)
     cam.End3D2D()
 end
+
+local function GCAD_FindPlateAttachment(ent,side)
+    if not ent.GetAttachments or not ent.GetAttachment then return nil end
+    local attachments=ent:GetAttachments() or {}
+    local best,bestScore
+    for _,attachment in ipairs(attachments) do
+        local n=string.lower(tostring(attachment.name or ''))
+        if string.find(n,'plate',1,true) or string.find(n,'license',1,true) or string.find(n,'licence',1,true) then
+            local score=1
+            if side=='front' then
+                if string.find(n,'front',1,true) then score=score+10 end
+                if string.find(n,'back',1,true) or string.find(n,'rear',1,true) then score=score-8 end
+            else
+                if string.find(n,'rear',1,true) or string.find(n,'back',1,true) then score=score+10 end
+                if string.find(n,'front',1,true) then score=score-8 end
+            end
+            if not bestScore or score>bestScore then best=attachment.id bestScore=score end
+        end
+    end
+    if not best then return nil end
+    local data=ent:GetAttachment(best)
+    if not istable(data) or not data.Pos or not data.Ang then return nil end
+    return data.Pos,data.Ang
+end
+
+local function GCAD_GetPlatePlacement(ent,side)
+    local model=string.lower(ent:GetModel() or '')
+    local override=CAD.Config.PlateModelOffsets and CAD.Config.PlateModelOffsets[model]
+    if istable(override) and istable(override[side]) and override[side].pos and override[side].ang then
+        return ent:LocalToWorld(override[side].pos),ent:LocalToWorldAngles(override[side].ang),override.scale or 0.085
+    end
+    -- Some SCars models carry plate-related attachment names. Use the model-authored
+    -- transform rather than estimating a position from the vehicle's bounding box.
+    local pos,ang=GCAD_FindPlateAttachment(ent,side)
+    if pos and ang then return pos,ang,override and override.scale or 0.085 end
+
+    -- Fallback: calculate a separate position from this exact model's local bounds.
+    -- SCars model paths are explicitly recognized above so they can receive measured
+    -- overrides later without affecting unrelated vehicle systems.
+    local mins,maxs=ent:OBBMins(),ent:OBBMaxs()
+    local centerY=(mins.y+maxs.y)*0.5
+    local length=math.max(1,maxs.x-mins.x)
+    local height=math.max(1,maxs.z-mins.z)
+    local z=mins.z+height*0.22
+    local inset=math.max(0.5,length*0.012)
+    local x=side=='front' and (maxs.x-inset) or (mins.x+inset)
+    local localPos=Vector(x,centerY,z)
+    local localAng=side=='front' and Angle(0,90,90) or Angle(0,-90,90)
+    return ent:LocalToWorld(localPos),ent:LocalToWorldAngles(localAng),override and override.scale or 0.085
+end
+
 hook.Add('PostDrawTranslucentRenderables','GCAD_PhysicalPlates',function()
     if not CAD.Config.ShowPhysicalPlates then return end
     local eye=EyePos()
@@ -291,19 +378,10 @@ hook.Add('PostDrawTranslucentRenderables','GCAD_PhysicalPlates',function()
         else
             local plate=ent:GetNW2String('GCAD_Plate','')
             if plate~='' and eye:DistToSqr(ent:WorldSpaceCenter())<maxDist then
-                local mins,maxs=ent:OBBMins(),ent:OBBMaxs()
-                local centerY=(mins.y+maxs.y)*0.5
-                -- Center the plates low on the front and rear body panels.
-                local z=mins.z+(maxs.z-mins.z)*0.22
-                local inset=math.max(0.15,(maxs.x-mins.x)*0.008)
-                local frontLocal=Vector(maxs.x-inset,centerY,z)
-                local rearLocal=Vector(mins.x+inset,centerY,z)
-                local frontPos=ent:LocalToWorld(frontLocal)
-                local rearPos=ent:LocalToWorld(rearLocal)
-                local frontAng=ent:LocalToWorldAngles(Angle(0,90,90))
-                local rearAng=ent:LocalToWorldAngles(Angle(0,-90,90))
-                GCAD_DrawPlate(plate,frontPos,frontAng,0.085)
-                GCAD_DrawPlate(plate,rearPos,rearAng,0.085)
+                for _,side in ipairs({'front','rear'}) do
+                    local pos,ang,scale=GCAD_GetPlatePlacement(ent,side)
+                    if pos and ang then GCAD_DrawPlate(plate,pos,ang,scale) end
+                end
             end
         end
     end
