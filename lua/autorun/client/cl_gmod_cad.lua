@@ -41,10 +41,10 @@ hook.Add('PopulateToolMenu','GCAD_AddKeybindMenu',function()
         binder:SetValue(getToggleKey())
         binder:SetTall(28)
         binder.OnChange=function(self,num)
-            if num and num>0 then
-                cookie.Set('gcad_toggle_key',tostring(num))
-                self:SetValue(num)
-            end
+            if not num or num<=0 then return end
+            -- DBinder:SetValue() fires OnChange itself. Do not call SetValue
+            -- from this callback or it will recurse until the Lua stack overflows.
+            cookie.Set('gcad_toggle_key',tostring(num))
         end
         panel:AddItem(binder)
         local reset=panel:Button('Reset to ]')
