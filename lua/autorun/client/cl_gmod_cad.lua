@@ -22,7 +22,7 @@ hook.Add('HUDPaint','GCAD_911Confirmation',function()
     draw.SimpleText('Dispatch has received call #'..tostring(callNoticeID),'DermaDefaultBold',ScrW()/2,y+48,Color(235,240,245),TEXT_ALIGN_CENTER,TEXT_ALIGN_TOP)
     surface.SetDrawColor(210,35,40,255) surface.DrawRect(x,y+h-4,w*remaining,4)
 end)
-local function toggleCAD() local p=LocalPlayer() if not IsValid(p) then return end if IsValid(frame) then close() return end if CAD.Config and CAD.Config.RequireVehicle and not IsValid(p:GetVehicle()) then notification.AddLegacy('Enter a vehicle to access CAD.',NOTIFY_ERROR,3) return end net.Start('GCAD_Action') net.WriteString('request_open') net.SendToServer() end
+local function toggleCAD() local p=LocalPlayer() if not IsValid(p) then return end if IsValid(frame) then close() return end if CAD.Config and CAD.Config.RequireVehicle and not game.SinglePlayer() and not IsValid(p:GetVehicle()) then notification.AddLegacy('Enter a vehicle to access CAD.',NOTIFY_ERROR,3) return end net.Start('GCAD_Action') net.WriteString('request_open') net.SendToServer() end
 concommand.Add('gcad_toggle',toggleCAD)
 local function getToggleKey()
     return cookie.GetNumber('gcad_toggle_key', (CAD.Config and CAD.Config.ToggleKey) or KEY_RBRACKET)
@@ -81,6 +81,6 @@ end)
 hook.Add('Think','GCAD_CloseOnExit',function()
     if IsValid(frame) then
         local p=LocalPlayer()
-        if IsValid(p) and not p:InVehicle() then close() end
+        if IsValid(p) and not game.SinglePlayer() and not p:InVehicle() then close() end
     end
 end)
